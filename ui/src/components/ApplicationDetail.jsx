@@ -22,6 +22,7 @@ import AutoHealChip from './AutoHealChip.jsx'
 import HealthBadge from './HealthBadge.jsx'
 import CopyButton from './CopyButton.jsx'
 import QuickMenu from './QuickMenu.jsx'
+import TagList from './TagList.jsx'
 import { api, projectLabel } from '../api/client.js'
 import { toast } from '../components/Toast.jsx'
 
@@ -372,6 +373,10 @@ export default function ApplicationDetail({
             <div className="detail">
               <label>Runner tags</label>
               <div className="value mono">{isRunner ? ((app.runner_tags || []).join(', ') || 'any') : '—'}</div>
+            </div>
+            <div className="detail">
+              <label>Tags</label>
+              <div className="value">{(app.tags || []).length ? <TagList tags={app.tags} /> : <span className="mono">—</span>}</div>
             </div>
             <div className="detail">
               <label>Inventory</label>

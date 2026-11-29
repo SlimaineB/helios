@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS applications (
   project       TEXT NOT NULL DEFAULT '',
   execution_mode TEXT NOT NULL DEFAULT 'agent',
   runner_tags   TEXT NOT NULL DEFAULT '[]',
+  tags          TEXT NOT NULL DEFAULT '[]',
   created_at    TEXT NOT NULL
 );
 
@@ -321,6 +322,7 @@ CREATE TABLE IF NOT EXISTS applications (
   project       TEXT NOT NULL DEFAULT '',
   execution_mode TEXT NOT NULL DEFAULT 'agent',
   runner_tags   TEXT NOT NULL DEFAULT '[]',
+  tags          TEXT NOT NULL DEFAULT '[]',
   created_at    TEXT NOT NULL
 );
 
@@ -682,6 +684,7 @@ func initPostgresSchema(db *sql.DB) error {
 		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS inventory_data TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS execution_mode TEXT NOT NULL DEFAULT 'agent'`,
 		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS runner_tags TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS project TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS region TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`,
@@ -838,6 +841,7 @@ func migrate(db *sql.DB) error {
 		{"applications", "inventory_data", "ALTER TABLE applications ADD COLUMN inventory_data TEXT NOT NULL DEFAULT ''"},
 		{"applications", "execution_mode", "ALTER TABLE applications ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'agent'"},
 		{"applications", "runner_tags", "ALTER TABLE applications ADD COLUMN runner_tags TEXT NOT NULL DEFAULT '[]'"},
+		{"applications", "tags", "ALTER TABLE applications ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'"},
 		{"instances", "project", "ALTER TABLE instances ADD COLUMN project TEXT NOT NULL DEFAULT ''"},
 		{"instances", "region", "ALTER TABLE instances ADD COLUMN region TEXT NOT NULL DEFAULT ''"},
 		{"instances", "tags", "ALTER TABLE instances ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'"},
@@ -1624,21 +1628,23 @@ func (s *sqlstore) DeleteInstance(ctx context.Context, id string) error {
 
 // ---- Applications ----
 
-const appCols = `id, name, repo_url, branch, path, inventory_path, inventory_source, inventory_data, vars, autoheal, sync_interval, ignore_paths, project, execution_mode, runner_tags, created_at`
+const appCols = `id, name, repo_url, branch, path, inventory_path, inventory_source, inventory_data, vars, autoheal, sync_interval, ignore_paths, project, execution_mode, runner_tags, tags, created_at`
 
 func scanApp(row interface{ Scan(...any) error }) (model.Application, error) {
 	var (
 		app        model.Application
 		created    string
 		runnerTags string
+		tags       string
 	)
 	var autoheal int
-	err := row.Scan(&app.ID, &app.Name, &app.RepoURL, &app.Branch, &app.Path, &app.InventoryPath, &app.InventorySource, &app.InventoryData, &app.Vars, &autoheal, &app.SyncInterval, &app.IgnorePaths, &app.Project, &app.ExecutionMode, &runnerTags, &created)
+	err := row.Scan(&app.ID, &app.Name, &app.RepoURL, &app.Branch, &app.Path, &app.InventoryPath, &app.InventorySource, &app.InventoryData, &app.Vars, &autoheal, &app.SyncInterval, &app.IgnorePaths, &app.Project, &app.ExecutionMode, &runnerTags, &tags, &created)
 	if err != nil {
 		return app, err
 	}
 	app.AutoHeal = autoheal != 0
 	app.RunnerTags = decodeTags(runnerTags)
+	app.Tags = decodeTags(tags)
 	if app.ExecutionMode == "" {
 		app.ExecutionMode = model.ExecAgent
 	}
@@ -1713,8 +1719,8 @@ func (s *sqlstore) CreateApplication(ctx context.Context, in model.Application) 
 		autoheal = 1
 	}
 	id, err := s.insertID(ctx,
-		`INSERT INTO applications (name, repo_url, branch, path, inventory_path, inventory_source, inventory_data, vars, autoheal, sync_interval, ignore_paths, project, execution_mode, runner_tags, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		in.Name, in.RepoURL, in.Branch, in.Path, in.InventoryPath, in.InventorySource, in.InventoryData, in.Vars, autoheal, in.SyncInterval, in.IgnorePaths, in.Project, in.ExecutionMode, encodeTags(in.RunnerTags), tm(in.CreatedAt))
+		`INSERT INTO applications (name, repo_url, branch, path, inventory_path, inventory_source, inventory_data, vars, autoheal, sync_interval, ignore_paths, project, execution_mode, runner_tags, tags, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		in.Name, in.RepoURL, in.Branch, in.Path, in.InventoryPath, in.InventorySource, in.InventoryData, in.Vars, autoheal, in.SyncInterval, in.IgnorePaths, in.Project, in.ExecutionMode, encodeTags(in.RunnerTags), encodeTags(in.Tags), tm(in.CreatedAt))
 	if err != nil {
 		if isUniqueViolation(err) {
 			return in, ErrConflict
@@ -1731,8 +1737,8 @@ func (s *sqlstore) UpdateApplication(ctx context.Context, in model.Application) 
 		autoheal = 1
 	}
 	_, err := s.exec(ctx,
-		`UPDATE applications SET name=?, repo_url=?, branch=?, path=?, inventory_path=?, inventory_source=?, inventory_data=?, vars=?, autoheal=?, sync_interval=?, ignore_paths=?, project=?, execution_mode=?, runner_tags=? WHERE id=?`,
-		in.Name, in.RepoURL, in.Branch, in.Path, in.InventoryPath, in.InventorySource, in.InventoryData, in.Vars, autoheal, in.SyncInterval, in.IgnorePaths, in.Project, in.ExecutionMode, encodeTags(in.RunnerTags), in.ID)
+		`UPDATE applications SET name=?, repo_url=?, branch=?, path=?, inventory_path=?, inventory_source=?, inventory_data=?, vars=?, autoheal=?, sync_interval=?, ignore_paths=?, project=?, execution_mode=?, runner_tags=?, tags=? WHERE id=?`,
+		in.Name, in.RepoURL, in.Branch, in.Path, in.InventoryPath, in.InventorySource, in.InventoryData, in.Vars, autoheal, in.SyncInterval, in.IgnorePaths, in.Project, in.ExecutionMode, encodeTags(in.RunnerTags), encodeTags(in.Tags), in.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrConflict

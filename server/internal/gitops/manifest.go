@@ -227,6 +227,7 @@ type ApplicationSpec struct {
 	Path            string
 	ExecutionMode   string
 	RunnerTags      []string
+	Tags            []string
 	InventoryPath   string
 	InventorySource string
 	InventoryData   string
@@ -302,6 +303,13 @@ func (d Document) Application() (ApplicationSpec, error) {
 			break
 		}
 	}
+	var labels []string
+	for _, key := range []string{"tags", "labels"} {
+		if v, ok := d.Spec[key]; ok {
+			labels = stringList(v)
+			break
+		}
+	}
 	return ApplicationSpec{
 		Name:            d.Metadata.Name,
 		Project:         d.project(),
@@ -311,6 +319,7 @@ func (d Document) Application() (ApplicationSpec, error) {
 		Path:            strDefault(d.Spec, "path", "site.yml"),
 		ExecutionMode:   mode,
 		RunnerTags:      tags,
+		Tags:            labels,
 		InventoryPath:   inventory,
 		InventorySource: source,
 		InventoryData:   inventoryData,

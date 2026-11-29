@@ -176,6 +176,7 @@ spec:
 | `spec.path` | no | Playbook path; default `site.yml` |
 | `spec.executionMode` | no | `agent` (default) or `runner` |
 | `spec.runnerTags` | no | Tags a runner must all advertise; list or comma-separated string |
+| `spec.tags` | no | Free-form labels for organizing/searching applications (not runner routing) |
 | `spec.inventorySource` | no | `repo` (default) or `hub`; `hub` requires `executionMode: runner` |
 | `spec.inventoryPath` | no | Inventory file/directory in the repo for `inventorySource: repo` |
 | `spec.inventory` | no | Inline hub inventory object (`groups`, hosts, vars) for `inventorySource: hub` |

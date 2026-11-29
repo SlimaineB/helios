@@ -480,6 +480,7 @@ func (r *Reconciler) applyApplication(ctx context.Context, name string, spec git
 	if err != nil {
 		return err
 	}
+	labels := normalizeTags(spec.Tags)
 
 	existing, err := r.store.GetApplicationByName(ctx, name)
 	if err != nil {
@@ -501,6 +502,7 @@ func (r *Reconciler) applyApplication(ctx context.Context, name string, spec git
 			Project:         spec.Project,
 			ExecutionMode:   mode,
 			RunnerTags:      tags,
+			Tags:            labels,
 		})
 		if err != nil {
 			return err
@@ -523,6 +525,7 @@ func (r *Reconciler) applyApplication(ctx context.Context, name string, spec git
 	next.Project = spec.Project
 	next.ExecutionMode = mode
 	next.RunnerTags = tags
+	next.Tags = labels
 	if reflect.DeepEqual(next, existing) {
 		summary["unchanged"]++
 		return nil
@@ -546,7 +549,7 @@ func applicationRunnerFields(spec gitops.ApplicationSpec) (string, string, strin
 	if source == "" {
 		source = model.InventorySourceRepo
 	}
-	tags := normalizeRunnerTags(spec.RunnerTags)
+	tags := normalizeTags(spec.RunnerTags)
 	if mode == model.ExecAgent {
 		if source == model.InventorySourceHub {
 			return "", "", "", nil, fmt.Errorf("inventorySource=hub requires executionMode=runner")
@@ -575,7 +578,7 @@ func applicationRunnerFields(spec gitops.ApplicationSpec) (string, string, strin
 	}
 }
 
-func normalizeRunnerTags(in []string) []string {
+func normalizeTags(in []string) []string {
 	out := make([]string, 0, len(in))
 	seen := make(map[string]struct{}, len(in))
 	for _, raw := range in {

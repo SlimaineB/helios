@@ -99,6 +99,7 @@ func exerciseStore(t *testing.T, st Store) {
 	app, err := st.CreateApplication(ctx, model.Application{
 		Name: name, RepoURL: "https://example.com/" + name + ".git",
 		Branch: "main", Path: "site.yml", Vars: "{}", AutoHeal: true,
+		Tags: []string{"prod", "web"},
 	})
 	if err != nil || app.ID == 0 {
 		t.Fatalf("create app: %v (id=%d)", err, app.ID)
@@ -120,7 +121,7 @@ func exerciseStore(t *testing.T, st Store) {
 	}
 
 	got, err := st.GetApplicationByName(ctx, name)
-	if err != nil || !got.AutoHeal || got.ID != app.ID {
+	if err != nil || !got.AutoHeal || got.ID != app.ID || len(got.Tags) != 2 || got.Tags[0] != "prod" {
 		t.Fatalf("get app by name: %v got=%+v", err, got)
 	}
 	got.AutoHeal = false

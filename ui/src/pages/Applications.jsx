@@ -14,6 +14,7 @@ import QuickMenu from '../components/QuickMenu.jsx'
 import AutoHealChip from '../components/AutoHealChip.jsx'
 import ApplicationHistory from '../components/ApplicationHistory.jsx'
 import TopologyView from '../components/TopologyView.jsx'
+import TagList from '../components/TagList.jsx'
 import { SkeletonCard } from '../components/Skeleton.jsx'
 import { useAuth } from '../App.jsx'
 import { toast } from '../components/Toast.jsx'
@@ -38,7 +39,7 @@ async function fetchAppInstanceIDs(appId) {
   return ids
 }
 
-const emptyApp = { name: '', branch: 'main', path: 'site.yml', execution_mode: 'agent', runner_tags: [], inventory_source: 'repo', inventory_path: '', autoheal: false, sync_interval: 0, ignore_paths: '', project: DEFAULT_PROJECT }
+const emptyApp = { name: '', branch: 'main', path: 'site.yml', execution_mode: 'agent', runner_tags: [], tags: [], inventory_source: 'repo', inventory_path: '', autoheal: false, sync_interval: 0, ignore_paths: '', project: DEFAULT_PROJECT }
 const emptyRepo = { name: '', url: '', username: '', password: '', ssh_key: '', insecure_skip_verify: false }
 const shortRepo = (url = '') => url.replace(/^https?:\/\//, '').replace(/^ssh:\/\//, '').replace(/\.git$/, '')
 
@@ -168,7 +169,7 @@ export default function Applications() {
       return
     }
     setEditing(app)
-    setForm({ name: app.name, branch: app.branch, path: app.path, execution_mode: app.execution_mode || 'agent', runner_tags: app.runner_tags || [], inventory_source: app.inventory_source || 'repo', inventory_path: app.inventory_path || '', autoheal: app.autoheal, sync_interval: app.sync_interval || 0, ignore_paths: app.ignore_paths || '', project: projectForUi(app.project) })
+    setForm({ name: app.name, branch: app.branch, path: app.path, execution_mode: app.execution_mode || 'agent', runner_tags: app.runner_tags || [], tags: app.tags || [], inventory_source: app.inventory_source || 'repo', inventory_path: app.inventory_path || '', autoheal: app.autoheal, sync_interval: app.sync_interval || 0, ignore_paths: app.ignore_paths || '', project: projectForUi(app.project) })
     const m = matchRepo(app.repo_url, app.project)
     if (m) {
       setRepoId(String(m.id))
@@ -357,7 +358,7 @@ export default function Applications() {
         if (projectFilter === '__global__' ? p !== '' : p !== projectFilter) return false
       }
       if (repoFilter && a.repo_url !== repoFilter) return false
-      if (!matchesSearch([a.name, a.project, a.repo_url, a.branch, a.path].join(' '), search)) return false
+      if (!matchesSearch([a.name, a.project, a.repo_url, a.branch, a.path, (a.tags || []).join(' ')].join(' '), search)) return false
       return true
     })
   }, [apps, search, projectFilter, repoFilter, focusAppId])
@@ -589,6 +590,15 @@ export default function Applications() {
                 <span className="sub">A job runs on a runner that has all these tags. Empty = any runner.</span>
               </label>
             </div>
+            <label>
+              Tags (labels)
+              <input
+                value={(form.tags || []).join(', ')}
+                onChange={(e) => setForm((p) => ({ ...p, tags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean) }))}
+                placeholder="prod, web, critical"
+              />
+              <span className="sub">Free-form labels for organizing and searching. They do not restrict which runners execute the job.</span>
+            </label>
             {(form.execution_mode || 'agent') === 'runner' && (
               <>
                 <label>
@@ -736,6 +746,7 @@ export default function Applications() {
                           <span className="mono">id {a.id}</span>
                           <span className="mono repo-cell" title={a.repo_url}>{shortRepo(a.repo_url)}</span>
                         </span>
+                        <TagList tags={a.tags} />
                       </div>
                     </td>
                     <td><span className="project-badge">{projectLabel(a.project)}</span> <GitOpsBadge obj={a} /></td>

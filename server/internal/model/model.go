@@ -142,6 +142,9 @@ type Application struct {
 	IgnorePaths string `json:"ignore_paths"`
 	// Project scopes this application (empty = global/default project).
 	Project string `json:"project"`
+	// Tags are free-form labels for organizing and searching applications.
+	// They are unrelated to RunnerTags, which only route runner jobs.
+	Tags []string `json:"tags,omitempty"`
 	// ExecutionMode is "agent" (default) or "runner". Runner applications are
 	// executed by a tagged bastion from the runner fleet, not by an agent.
 	ExecutionMode string `json:"execution_mode"`

@@ -1592,6 +1592,7 @@ func (s *Server) handleCreateApplication(w http.ResponseWriter, r *http.Request)
 	} else {
 		in.RunnerTags = nil
 	}
+	in.Tags = normalizeInstanceTags(in.Tags)
 	in.Project = strings.TrimSpace(in.Project)
 	if !s.requireObject(w, r, "applications.create", in.Project) {
 		return
@@ -1692,6 +1693,10 @@ func (s *Server) handleUpdateApplication(w http.ResponseWriter, r *http.Request)
 	} else {
 		in.RunnerTags = nil
 	}
+	if _, ok := present["tags"]; !ok {
+		in.Tags = old.Tags
+	}
+	in.Tags = normalizeInstanceTags(in.Tags)
 	if in.Name == "" {
 		in.Name = old.Name
 	}

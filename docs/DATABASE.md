@@ -112,6 +112,7 @@ An Ansible repository, playbook path and desired git revision.
 | `inventory_data` | `TEXT NOT NULL DEFAULT '{}'` | JSON inventory document for `hub` source |
 | `execution_mode` | `TEXT NOT NULL DEFAULT 'agent'` | `agent` or `runner` |
 | `runner_tags` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of tags required to run jobs |
+| `tags` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of free-form labels for organizing/searching apps |
 | `vars` | `TEXT NOT NULL DEFAULT '{}'` | Legacy JSON extra-vars object |
 | `autoheal` | `INTEGER NOT NULL DEFAULT 0` | Default autoheal flag (`0`/`1`) |
 | `sync_interval` | `INTEGER NOT NULL DEFAULT 0` | Seconds between checks; `0` inherits the agent poll interval |

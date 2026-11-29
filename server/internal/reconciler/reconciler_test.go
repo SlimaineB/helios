@@ -66,6 +66,9 @@ spec:
     env: prod
     replicas: 2
   autoHeal: true
+  tags:
+    - prod
+    - web
 ---
 apiVersion: helios.dev/v1alpha1
 kind: Application
@@ -121,6 +124,9 @@ spec:
 	}
 	if !app.AutoHeal || app.Project != "team" {
 		t.Fatalf("unexpected app: %+v", app)
+	}
+	if len(app.Tags) != 2 || app.Tags[0] != "prod" {
+		t.Fatalf("unexpected app tags: %+v", app.Tags)
 	}
 	if app.Vars != `{"env":"prod","replicas":2}` {
 		t.Fatalf("unexpected app vars: %s", app.Vars)
