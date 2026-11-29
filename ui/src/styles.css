@@ -2623,6 +2623,7 @@ input:focus, select:focus, textarea:focus {
 .ov-att-time { color: var(--muted-2); font-size: 11px; white-space: nowrap; }
 .ov-empty { display: flex; align-items: center; gap: 8px; padding: .4rem 0; color: var(--ok); font-size: 13px; }
 .ov-table td, .ov-table th { padding: 7px 10px; font-size: 12px; }
+.ov-table .state-badge { display: inline-block; min-width: 72px; text-align: center; }
 .ov-table .entity-link { font-size: 12px; }
 .ov-version-list { display: flex; flex-direction: column; gap: .55rem; }
 .ov-version { display: grid; grid-template-columns: minmax(80px, auto) 1fr auto; gap: .6rem; align-items: center; }
