@@ -977,7 +977,7 @@ pre.runlog { margin: 0; padding: 14px; font-size: 12px; line-height: 1.55; color
 /* ------------------------------------------------------------------ misc */
 
 .empty { border: 1px dashed var(--border); border-radius: var(--radius); padding: 2.25rem 1rem; text-align: center; background: var(--panel); }
-.error { background: var(--err-soft); border: 1px solid #f6c9cf; color: #b4232f; padding: 9px 12px; border-radius: var(--radius-sm); margin-bottom: 1rem; font-size: 13px; }
+.error:not(.state-badge):not(.badge):not(.health-chip) { background: var(--err-soft); border: 1px solid #f6c9cf; color: #b4232f; padding: 9px 12px; border-radius: var(--radius-sm); margin-bottom: 1rem; font-size: 13px; }
 .error:empty { display: none; }
 .meta { display: flex; flex-wrap: wrap; gap: 1.5rem; margin-bottom: 1rem; }
 .split { display: grid; grid-template-columns: 320px 1fr; gap: 1rem; align-items: start; }
