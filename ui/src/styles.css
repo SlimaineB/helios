@@ -1355,6 +1355,19 @@ details summary { cursor: pointer; color: var(--muted); }
   color: #7a5200;
   font-size: 12px;
 }
+.inventory-dynamic {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: .35rem 0;
+  padding: .5rem .65rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 8px;
+  background: var(--accent-soft, #eef4ff);
+  font-size: 12px;
+}
+.inventory-dynamic p { margin: .15rem 0; }
+.inventory-dynamic ul { margin: .25rem 0 0; padding-left: 1.1rem; }
 .inventory-group { margin-top: .9rem; }
 .inventory-group h4 {
   display: flex;

@@ -8,6 +8,7 @@ import {
   GitBranch,
   GitCommit,
   History,
+  Info,
   Network,
   Pencil,
   Play,
@@ -442,6 +443,20 @@ export default function ApplicationDetail({
                   <AlertTriangle size={14} /> <span>{warning}</span>
                 </div>
               ))}
+              {inventory.inventory_source !== 'hub' && inventory.dynamic && (
+                <div className="inventory-dynamic">
+                  <Info size={14} />
+                  <div>
+                    <strong>Dynamic inventory</strong>
+                    <p className="muted">Hosts are resolved by the runner when Ansible runs. The hub cannot preview them.</p>
+                    {(inventory.dynamic_files || []).length > 0 && (
+                      <ul className="mono">
+                        {inventory.dynamic_files.map((file) => <li key={file}>{file}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
               {inventory.inventory_source === 'hub' && inventory.editable ? (
                 <div className="inventory-editor">
                   {draftGroups.length === 0 && <p className="muted">No groups yet. Add one to start.</p>}
@@ -500,7 +515,7 @@ export default function ApplicationDetail({
                 </div>
               ) : (
                 (inventory.groups || []).length === 0 ? (
-                  !inventoryLoading && !(inventory.warnings || []).length && (
+                  !inventoryLoading && !inventory.dynamic && !(inventory.warnings || []).length && (
                     <p className="muted">No hosts parsed from this inventory.</p>
                   )
                 ) : (

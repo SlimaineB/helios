@@ -72,8 +72,9 @@ hub  ──HTTPS heartbeat/claim/result──▶  helios-runner  ──ssh──
   identity used by the inventories. It advertises tags (for example
   `--tags eu,web`), claims matching jobs and reports the result.
 - The **hub** needs `HELIOS_RUNNER_TOKEN`. Each runner-mode application declares
-  `runner_tags` and an inventory source: a repo `inventory_path` or a
-  hub-managed inventory edited in Helios.
+  `runner_tags` and an inventory source: a repo `inventory_path` (static file,
+  directory, dynamic script or inventory plugin config) or a hub-managed
+  inventory edited in Helios.
 
 Runners are stateless workers: any runner with the required tags can take the
 next queued job, and jobs are requeued if a runner disappears. Start one or more

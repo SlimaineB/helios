@@ -121,8 +121,9 @@ type Application struct {
 	RepoURL string `json:"repo_url"`
 	Branch  string `json:"branch"` // target revision: branch, tag, SHA or semver range
 	Path    string `json:"path"`
-	// InventoryPath is the inventory file or directory inside the repo, used by
-	// runner execution when InventorySource is "repo".
+	// InventoryPath is the inventory source inside the repo, used by runner
+	// execution when InventorySource is "repo". It may be a static file, a
+	// directory, an executable dynamic inventory script or a plugin config.
 	InventoryPath string `json:"inventory_path"`
 	// InventorySource selects where the runner reads the inventory: "repo"
 	// (default) reads InventoryPath from the app repository, "hub" uses the

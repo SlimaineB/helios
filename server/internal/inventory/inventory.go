@@ -4,6 +4,7 @@
 package inventory
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -30,14 +31,21 @@ type Group struct {
 type Result struct {
 	Groups   []Group  `json:"groups"`
 	Warnings []string `json:"warnings"`
+	// Dynamic is set when the source contains Ansible dynamic inventory scripts
+	// or plugin configuration files. Their hosts are resolved by the runner at
+	// run time, so they cannot be previewed by the hub.
+	Dynamic      bool     `json:"dynamic,omitempty"`
+	DynamicFiles []string `json:"dynamic_files,omitempty"`
 }
 
 // Parse merges every file in files. Keys are repo-relative paths, used to pick
 // the format from the extension (YAML for .yml/.yaml, INI otherwise) and to
-// report warnings. group_vars and host_vars directories are ignored.
+// report warnings. group_vars and host_vars directories are ignored, as are
+// dynamic inventory scripts and plugin configs, which are flagged instead of
+// being parsed as static groups.
 func Parse(files map[string][]byte) Result {
 	merged := map[string]*Group{}
-	var warnings []string
+	var warnings, dynamicFiles []string
 
 	names := make([]string, 0, len(files))
 	for name := range files {
@@ -51,6 +59,10 @@ func Parse(files map[string][]byte) Result {
 			continue
 		}
 		data := files[name]
+		if isDynamic(clean, data) {
+			dynamicFiles = append(dynamicFiles, clean)
+			continue
+		}
 		var (
 			groups []Group
 			err    error
@@ -67,7 +79,11 @@ func Parse(files map[string][]byte) Result {
 		merge(merged, groups)
 	}
 
-	out := Result{Warnings: warnings}
+	out := Result{
+		Warnings:     warnings,
+		Dynamic:      len(dynamicFiles) > 0,
+		DynamicFiles: dynamicFiles,
+	}
 	out.Groups = make([]Group, 0, len(merged))
 	for _, g := range merged {
 		sort.Strings(g.Children)
@@ -76,6 +92,24 @@ func Parse(files map[string][]byte) Result {
 	}
 	sort.Slice(out.Groups, func(i, j int) bool { return out.Groups[i].Name < out.Groups[j].Name })
 	return out
+}
+
+// isDynamic reports whether a file is an Ansible dynamic inventory source: an
+// executable script (shebang) or a YAML inventory plugin configuration
+// (`plugin:` at the top level).
+func isDynamic(name string, data []byte) bool {
+	if bytes.HasPrefix(data, []byte("#!")) {
+		return true
+	}
+	if !isYAML(name) {
+		return false
+	}
+	var root map[string]any
+	if err := yaml.Unmarshal(data, &root); err != nil {
+		return false
+	}
+	_, ok := root["plugin"]
+	return ok
 }
 
 func isYAML(name string) bool {

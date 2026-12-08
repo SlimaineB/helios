@@ -24,10 +24,46 @@ the playbook, `group_vars` and `host_vars`.
 
 | Field | Meaning |
 |-------|---------|
-| `inventory_path` | Path (file or directory) inside the repo, relative to the repo root. Required when `inventory_source=repo`. |
+| `inventory_path` | Path (file, directory, executable script or plugin config) inside the repo, relative to the repo root. Required when `inventory_source=repo`. |
 
 `inventory_path` may point at a single file (`inventory/hosts.ini`,
 `inventory/hosts.yml`) or a directory of inventory sources, as Ansible supports.
+
+#### Dynamic inventory
+
+Ansible dynamic inventories are supported through the same `inventory_path`
+field. Point it at either:
+
+- an **executable dynamic inventory script** (first line `#!`, mode `0755`) that
+  prints inventory JSON; or
+- an **inventory plugin configuration** (a YAML file whose top-level key is
+  `plugin:`, e.g. `amazon.aws.aws_ec2`).
+
+The runner passes the path straight to `ansible-playbook -i`, so Ansible
+executes the script or loads the plugin at run time. Dynamic inventories are
+resolved on the runner, not by the hub: the application page shows a "Dynamic
+inventory" note instead of a host preview, because running arbitrary inventory
+code (or contacting a cloud provider) on the hub would be unsafe and may need
+credentials that only the runner has.
+
+Requirements:
+
+- scripts must be committed with the executable bit set (`git update-index
+  --chmod=+x`), otherwise the run fails with an explicit error;
+- plugin collections/requirements must already be installed on the runner;
+- credentials used by the script or plugin come from the runner environment,
+  `group_vars`/`host_vars`, or the plugin's own configuration, not from Helios.
+
+```yaml
+# inventory/aws_ec2.yml
+plugin: amazon.aws.aws_ec2
+regions:
+  - eu-west-1
+filters:
+  tag:Role: web
+```
+
+A directory may mix static files and dynamic sources; Ansible merges them.
 
 ### Helios-managed inventory
 
@@ -119,11 +155,12 @@ documented so teams do not expect the reverse.
 
 ## Scope (v1)
 
-- **Two sources**: repository files/directories or a hub-managed inventory
-  document edited in Helios.
-- External Ansible dynamic inventory plugins/scripts and cloud provider sync are
-  not wired yet; they can later feed the hub inventory without changing the
-  runner contract.
+- **Two sources**: repository files/directories (including dynamic inventory
+  scripts and plugin configs) or a hub-managed inventory document edited in
+  Helios.
+- External dynamic inventory sources are executed by the runner; cloud provider
+  data is not synced into the hub inventory. Use a dynamic script/plugin when
+  the inventory must be generated at run time.
 - One inventory per application.
 - The connection is SSH; `local` and `docker` connections are not supported on
   this path (use the pull agent for local execution).

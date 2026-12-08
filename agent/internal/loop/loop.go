@@ -577,8 +577,12 @@ func (a *Agent) targetFor(app client.Application, repo *gitops.Repo) (*ansible.T
 	if !filepath.IsAbs(inv) {
 		inv = filepath.Join(repo.Dir, inv)
 	}
-	if _, err := os.Stat(inv); err != nil {
+	info, err := os.Stat(inv)
+	if err != nil {
 		return nil, fmt.Errorf("inventory_path: %w", err)
+	}
+	if info.Mode().IsRegular() && info.Mode().Perm()&0o111 == 0 && hasShebang(inv) {
+		return nil, fmt.Errorf("inventory_path %q is a dynamic inventory script but is not executable; commit it with mode 0755", app.InventoryPath)
 	}
 	return &ansible.Target{
 		Inventory:  inv,
@@ -587,6 +591,19 @@ func (a *Agent) targetFor(app client.Application, repo *gitops.Repo) (*ansible.T
 		KeyFile:    a.cfg.SSHKey,
 		CommonArgs: a.cfg.SSHCommonArgs,
 	}, nil
+}
+
+// hasShebang reports whether path starts with "#!", marking an executable
+// dynamic inventory script rather than a static inventory file.
+func hasShebang(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 2)
+	n, _ := f.Read(buf)
+	return n == 2 && buf[0] == '#' && buf[1] == '!'
 }
 
 // hubTarget writes the hub-managed inventory to a private temporary file and

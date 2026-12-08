@@ -604,16 +604,16 @@ export default function Applications() {
                 <label>
                   Inventory source
                   <select value={form.inventory_source || 'repo'} onChange={(e) => setForm((p) => ({ ...p, inventory_source: e.target.value }))}>
-                    <option value="repo">Repository (inventory_path)</option>
+                    <option value="repo">Repository (static or dynamic)</option>
                     <option value="hub">Helios (managed here)</option>
                   </select>
-                  <span className="sub">Helios-managed inventories are edited from the application page.</span>
+                  <span className="sub">Repository inventories can be static files/directories, executable dynamic scripts, or Ansible inventory plugin configs.</span>
                 </label>
                 {(form.inventory_source || 'repo') === 'repo' && (
                   <label>
-                    Inventory path (file or directory)
-                    <input {...f('inventory_path')} placeholder="inventory/hosts.yml" />
-                    <span className="sub">Path inside the repository. Required for runner jobs.</span>
+                    Inventory path (file, directory, script or plugin config)
+                    <input {...f('inventory_path')} placeholder="inventory/hosts.yml or inventory/aws_ec2.yml" />
+                    <span className="sub">Path inside the repository. Dynamic scripts must be executable; plugins must be installed on the runner.</span>
                   </label>
                 )}
               </>

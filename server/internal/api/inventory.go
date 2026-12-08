@@ -24,6 +24,8 @@ type applicationInventory struct {
 	Commit          string            `json:"commit,omitempty"`
 	Groups          []inventory.Group `json:"groups"`
 	Warnings        []string          `json:"warnings"`
+	Dynamic         bool              `json:"dynamic,omitempty"`
+	DynamicFiles    []string          `json:"dynamic_files,omitempty"`
 }
 
 // handleApplicationInventory parses the application's static Ansible inventory
@@ -118,6 +120,8 @@ func (s *Server) handleApplicationInventory(w http.ResponseWriter, r *http.Reque
 	}
 	parsed := inventory.Parse(files)
 	out.Groups = parsed.Groups
+	out.Dynamic = parsed.Dynamic
+	out.DynamicFiles = parsed.DynamicFiles
 	out.Warnings = append(out.Warnings, parsed.Warnings...)
 	out.Commit = snap.Commit
 	redactInventoryGroups(out.Groups)

@@ -114,3 +114,50 @@ func TestParseWarnsOnBrokenFile(t *testing.T) {
 		t.Fatalf("groups = %+v", r.Groups)
 	}
 }
+
+func TestParseDetectsDynamicScript(t *testing.T) {
+	r := Parse(map[string][]byte{
+		"inventory/dynamic.py": []byte("#!/usr/bin/env python3\nprint('{}')\n"),
+	})
+	if !r.Dynamic {
+		t.Fatal("expected dynamic inventory")
+	}
+	if len(r.DynamicFiles) != 1 || r.DynamicFiles[0] != "inventory/dynamic.py" {
+		t.Fatalf("dynamic files = %v", r.DynamicFiles)
+	}
+	if len(r.Groups) != 0 {
+		t.Fatalf("groups = %+v", r.Groups)
+	}
+	if len(r.Warnings) != 0 {
+		t.Fatalf("warnings = %v", r.Warnings)
+	}
+}
+
+func TestParseDetectsDynamicPlugin(t *testing.T) {
+	r := Parse(map[string][]byte{
+		"inventory/aws_ec2.yml": []byte("plugin: amazon.aws.aws_ec2\nregions:\n  - eu-west-1\n"),
+	})
+	if !r.Dynamic {
+		t.Fatal("expected dynamic inventory plugin")
+	}
+	if len(r.DynamicFiles) != 1 || r.DynamicFiles[0] != "inventory/aws_ec2.yml" {
+		t.Fatalf("dynamic files = %v", r.DynamicFiles)
+	}
+	if len(r.Groups) != 0 {
+		t.Fatalf("groups = %+v", r.Groups)
+	}
+}
+
+func TestParseMixesStaticAndDynamic(t *testing.T) {
+	r := Parse(map[string][]byte{
+		"inventory/hosts.ini": []byte("[web]\nweb-1\n"),
+		"inventory/dynamic":   []byte("#!/bin/sh\necho '{}'\n"),
+	})
+	web := findGroup(t, r, "web")
+	if len(web.Hosts) != 1 || web.Hosts[0].Name != "web-1" {
+		t.Fatalf("web hosts = %+v", web.Hosts)
+	}
+	if !r.Dynamic || len(r.DynamicFiles) != 1 {
+		t.Fatalf("dynamic = %v files = %v", r.Dynamic, r.DynamicFiles)
+	}
+}
