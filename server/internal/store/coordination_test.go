@@ -130,17 +130,17 @@ func exerciseConcurrentCommandClaim(t *testing.T, st Store, suffix string) {
 		t.Fatalf("create app: %v", err)
 	}
 	defer func() { _ = st.DeleteApplication(ctx, app.ID) }()
-	inst, err := st.CreateInstance(ctx, model.Instance{
+	inst, err := st.CreateAgent(ctx, model.Agent{
 		ID: "claim-" + suffix, Name: "claim-" + suffix, TokenHash: "claim-" + suffix,
 	})
 	if err != nil {
-		t.Fatalf("create instance: %v", err)
+		t.Fatalf("create agent: %v", err)
 	}
-	defer func() { _ = st.DeleteInstance(ctx, inst.ID) }()
+	defer func() { _ = st.DeleteAgent(ctx, inst.ID) }()
 	if err := st.Assign(ctx, inst.ID, app.ID); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
-	if _, err := st.CreateCommand(ctx, model.Command{InstanceID: inst.ID, AppID: app.ID, Action: "check"}); err != nil {
+	if _, err := st.CreateCommand(ctx, model.Command{AgentID: inst.ID, AppID: app.ID, Action: "check"}); err != nil {
 		t.Fatalf("create command: %v", err)
 	}
 

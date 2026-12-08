@@ -16,7 +16,7 @@ The 15 slow apps all landed on `agent-2`, which makes that agent the worst case.
 
 ## Measured results (default 4 workers/agent)
 
-| Apps total | Apps/agent | Worst pass | Max staleness | `GET /instances` seq | API @20 concurrent |
+| Apps total | Apps/agent | Worst pass | Max staleness | `GET /agents` seq | API @20 concurrent |
 |---:|---:|---:|---:|---:|---:|
 | 30 | 15 | 7.9 s | 10.9 s | 26 ms | 75 ms |
 | 60 | 30 | 11.2 s | 18.9 s | 52 ms | 129 ms |
@@ -25,7 +25,7 @@ The 15 slow apps all landed on `agent-2`, which makes that agent the worst case.
 | **150** | **75** | **27.7 s** | **28.0 s** | **225 ms** | **326 ms** |
 
 - **0 failed apps** at every wave.
-- At 150 apps: `GET /instances?limit=500` payload **614 KB**; 20 concurrent
+- At 150 apps: `GET /agents?limit=500` payload **614 KB**; 20 concurrent
   detail requests: **326 ms p50 / 365 ms p95**.
 - A storm of **150 checks at once**: 150/150 accepted, **150/150 completed in
   59.3 s** at 4 workers.
@@ -58,13 +58,13 @@ package installs, reboots, downloads) needs proportionally fewer apps per agent
 or more workers/CPU. The limiting factor is usually **total Ansible runtime per
 pass**, not the hub.
 
-The hub is not the bottleneck at 150 apps. The original `GET /instances`
+The hub is not the bottleneck at 150 apps. The original `GET /agents`
 N+1 query has been replaced by batched assignment/run/variable loaders, and the
 endpoint now supports server-side search, filters, pagination, facets and
 fleet stats. The dashboard overview and applications catalog use dedicated
-aggregate endpoints instead of paging through every instance. Drift and world
+aggregate endpoints instead of paging through every agent. Drift and world
 map pages use server-side filters/pagination, and topology views cap the number
-of rendered hosts. Validate topology-heavy views with a few thousand instances
+of rendered hosts. Validate topology-heavy views with a few thousand agents
 before treating the hub as unbounded.
 
 ## Tuning checklist
@@ -90,4 +90,4 @@ before treating the hub as unbounded.
 - Unique repos avoid the known "no git cache" weakness. With a shared repo, git
   traffic is lower but Ansible runtime is unchanged.
 - Capacities are a starting point, not a guarantee. Validate with your own
-  playbooks on the target instance type.
+  playbooks on the target agent type.

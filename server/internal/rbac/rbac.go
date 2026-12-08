@@ -30,7 +30,7 @@ import (
 // Resources and actions used by the operator API. Mirror of the routes.
 const (
 	ResApplications = "applications"
-	ResInstances    = "instances"
+	ResAgents       = "agents"
 	ResRepositories = "repositories"
 	ResRuns         = "runs"
 	ResCommands     = "commands"
@@ -53,7 +53,7 @@ const (
 )
 
 // AllResources is used by the built-in roles.
-var AllResources = []string{ResApplications, ResInstances, ResRepositories, ResRuns, ResCommands, ResWindows, ResAudit, ResProjects, ResRegions, ResConfigRepos, ResSettings, ResEvents, ResRBAC}
+var AllResources = []string{ResApplications, ResAgents, ResRepositories, ResRuns, ResCommands, ResWindows, ResAudit, ResProjects, ResRegions, ResConfigRepos, ResSettings, ResEvents, ResRBAC}
 
 // AllActions is used by the built-in admin role.
 var AllActions = []string{ActionGet, ActionCreate, ActionUpdate, ActionDelete, ActionSync}

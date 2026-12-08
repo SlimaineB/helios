@@ -13,9 +13,9 @@ func TestMergedVarsPrecedence(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()
 
-	inst, err := st.CreateInstance(ctx, model.Instance{ID: "ins-1", Name: "host-1", TokenHash: "hash-1"})
+	inst, err := st.CreateAgent(ctx, model.Agent{ID: "ins-1", Name: "host-1", TokenHash: "hash-1"})
 	if err != nil {
-		t.Fatalf("create instance: %v", err)
+		t.Fatalf("create agent: %v", err)
 	}
 	app, err := st.CreateApplication(ctx, model.Application{
 		Name: "demo", RepoURL: "https://example.com/demo.git", Branch: "main", Path: "site.yml",

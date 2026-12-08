@@ -26,12 +26,12 @@ func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	if !s.requireInstanceScope(w, r, run.InstanceID, "runs.get") {
+	if !s.requireAgentScope(w, r, run.AgentID, "runs.get") {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":           run.ID,
-		"instance_id":  run.InstanceID,
+		"agent_id":     run.AgentID,
 		"app_id":       run.AppID,
 		"mode":         run.Mode,
 		"status":       run.Status,
@@ -53,7 +53,7 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
-// autoHealBody controls the per-(instance, app) autoheal override.
+// autoHealBody controls the per-(agent, app) autoheal override.
 type autoHealBody struct {
 	Enabled *bool `json:"enabled"`
 	// Inherit clears the override so the application default applies again.
@@ -68,7 +68,7 @@ func (s *Server) handleSetAutoHeal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "missing app id")
 		return
 	}
-	if !s.requireInstanceScope(w, r, instID, "instances.update") {
+	if !s.requireAgentScope(w, r, instID, "agents.update") {
 		return
 	}
 	var body autoHealBody
@@ -104,14 +104,14 @@ func (s *Server) handleSetAutoHeal(w http.ResponseWriter, r *http.Request) {
 	// playbook was fixed, so give the heal loop a fresh chance to converge.
 	if *body.Enabled {
 		if err := s.store.ResetHealState(r.Context(), instID, appID); err != nil {
-			s.log.Warn("failed to clear stuck on rearm", "instance", instID, "app", appID, "error", err)
+			s.log.Warn("failed to clear stuck on rearm", "agent", instID, "app", appID, "error", err)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": *body.Enabled})
 
-	// Re-evaluate instance state in case the policy change affects drift.
-	inst, err := s.store.GetInstance(context.Background(), instID)
+	// Re-evaluate agent state in case the policy change affects drift.
+	inst, err := s.store.GetAgent(context.Background(), instID)
 	if err == nil {
-		_ = s.refreshInstanceState(r.Context(), inst)
+		_ = s.refreshAgentState(r.Context(), inst)
 	}
 }

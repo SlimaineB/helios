@@ -19,13 +19,13 @@ func TestRunOncePrunesOldRuns(t *testing.T) {
 	}
 	defer st.Close()
 	ctx := context.Background()
-	if _, err := st.CreateInstance(ctx, model.Instance{ID: "i1", Name: "host1", TokenHash: "h1"}); err != nil {
-		t.Fatalf("create instance: %v", err)
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "i1", Name: "host1", TokenHash: "h1"}); err != nil {
+		t.Fatalf("create agent: %v", err)
 	}
 	now := time.Now().UTC()
-	old := model.Run{InstanceID: "i1", AppID: 1, Mode: "check", Status: "ok",
+	old := model.Run{AgentID: "i1", AppID: 1, Mode: "check", Status: "ok",
 		StartedAt: now.Add(-100 * 24 * time.Hour), FinishedAt: now.Add(-100 * 24 * time.Hour)}
-	fresh := model.Run{InstanceID: "i1", AppID: 1, Mode: "check", Status: "ok",
+	fresh := model.Run{AgentID: "i1", AppID: 1, Mode: "check", Status: "ok",
 		StartedAt: now, FinishedAt: now}
 	if _, err := st.CreateRun(ctx, old); err != nil {
 		t.Fatalf("create old run: %v", err)
@@ -40,7 +40,7 @@ func TestRunOncePrunesOldRuns(t *testing.T) {
 	if stats.DeletedRuns != 1 {
 		t.Fatalf("deleted_runs = %d, want 1", stats.DeletedRuns)
 	}
-	runs, err := st.ListRuns(ctx, model.RunFilter{InstanceID: "i1", Limit: 10})
+	runs, err := st.ListRuns(ctx, model.RunFilter{AgentID: "i1", Limit: 10})
 	if err != nil {
 		t.Fatalf("list runs: %v", err)
 	}
@@ -56,13 +56,13 @@ func TestRunOncePreservesPendingCommandsAndPrunesAudit(t *testing.T) {
 	}
 	defer st.Close()
 	ctx := context.Background()
-	if _, err := st.CreateInstance(ctx, model.Instance{ID: "i1", Name: "host1", TokenHash: "h2"}); err != nil {
-		t.Fatalf("create instance: %v", err)
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "i1", Name: "host1", TokenHash: "h2"}); err != nil {
+		t.Fatalf("create agent: %v", err)
 	}
-	if _, err := st.CreateCommand(ctx, model.Command{InstanceID: "i1", AppID: 1, Action: model.ActionCheck}); err != nil {
+	if _, err := st.CreateCommand(ctx, model.Command{AgentID: "i1", AppID: 1, Action: model.ActionCheck}); err != nil {
 		t.Fatalf("create pending command: %v", err)
 	}
-	done, err := st.CreateCommand(ctx, model.Command{InstanceID: "i1", AppID: 1, Action: model.ActionCheck})
+	done, err := st.CreateCommand(ctx, model.Command{AgentID: "i1", AppID: 1, Action: model.ActionCheck})
 	if err != nil {
 		t.Fatalf("create done command: %v", err)
 	}

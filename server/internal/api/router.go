@@ -16,7 +16,7 @@ import (
 type ctxKey int
 
 const (
-	ctxInstance ctxKey = iota
+	ctxAgent ctxKey = iota
 	ctxToken
 )
 
@@ -51,26 +51,22 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/rbac/bindings", s.op("rbac.update", s.handleCreateRBACBinding))
 	m.HandleFunc("DELETE /api/v1/rbac/bindings/{id}", s.op("rbac.update", s.handleDeleteRBACBinding))
 
-	m.HandleFunc("GET /api/v1/downloads", s.op("instances.get", s.handleListDownloads))
-	m.HandleFunc("GET /api/v1/instances", s.op("instances.get", s.handleListInstances))
-	m.HandleFunc("GET /api/v1/overview", s.op("instances.get", s.handleOverview))
-	m.HandleFunc("GET /api/v1/runners", s.op("instances.get", s.handleListRunners))
-	m.HandleFunc("POST /api/v1/runners", s.op("instances.create", s.handleCreateRunner))
-	m.HandleFunc("PUT /api/v1/runners/{id}", s.op("instances.update", s.handleUpdateRunner))
-	m.HandleFunc("DELETE /api/v1/runners/{id}", s.op("instances.delete", s.handleDeleteRunner))
-	m.HandleFunc("GET /api/v1/drift", s.op("instances.get", s.handleListDrift))
-	m.HandleFunc("POST /api/v1/instances", s.op("instances.create", s.handleCreateInstance))
-	m.HandleFunc("GET /api/v1/instances/{id}", s.op("instances.get", s.handleGetInstance))
-	m.HandleFunc("PUT /api/v1/instances/{id}", s.op("instances.update", s.handleUpdateInstance))
-	m.HandleFunc("DELETE /api/v1/instances/{id}", s.op("instances.delete", s.handleDeleteInstance))
-	m.HandleFunc("PUT /api/v1/instances/{id}/autoheal", s.op("instances.update", s.handleSetInstanceAutoHeal))
-	m.HandleFunc("POST /api/v1/instances/{id}/assign", s.op("instances.update", s.handleAssign))
-	m.HandleFunc("DELETE /api/v1/instances/{id}/assign/{appId}", s.op("instances.update", s.handleUnassign))
-	m.HandleFunc("PUT /api/v1/instances/{id}/assign/{appId}/autoheal", s.op("instances.update", s.handleSetAutoHeal))
-	m.HandleFunc("PUT /api/v1/instances/{id}/assign/{appId}/revision", s.op("instances.update", s.handleSetRevision))
-	m.HandleFunc("POST /api/v1/instances/{id}/{action}", s.op("commands.create", s.handleCreateInstanceCommand))
+	m.HandleFunc("GET /api/v1/downloads", s.op("agents.get", s.handleListDownloads))
+	m.HandleFunc("GET /api/v1/agents", s.op("agents.get", s.handleListAgents))
+	m.HandleFunc("GET /api/v1/overview", s.op("agents.get", s.handleOverview))
+	m.HandleFunc("GET /api/v1/drift", s.op("agents.get", s.handleListDrift))
+	m.HandleFunc("POST /api/v1/agents", s.op("agents.create", s.handleCreateAgent))
+	m.HandleFunc("GET /api/v1/agents/{id}", s.op("agents.get", s.handleGetAgent))
+	m.HandleFunc("PUT /api/v1/agents/{id}", s.op("agents.update", s.handleUpdateAgent))
+	m.HandleFunc("DELETE /api/v1/agents/{id}", s.op("agents.delete", s.handleDeleteAgent))
+	m.HandleFunc("PUT /api/v1/agents/{id}/autoheal", s.op("agents.update", s.handleSetAgentAutoHeal))
+	m.HandleFunc("POST /api/v1/agents/{id}/assign", s.op("agents.update", s.handleAssign))
+	m.HandleFunc("DELETE /api/v1/agents/{id}/assign/{appId}", s.op("agents.update", s.handleUnassign))
+	m.HandleFunc("PUT /api/v1/agents/{id}/assign/{appId}/autoheal", s.op("agents.update", s.handleSetAutoHeal))
+	m.HandleFunc("PUT /api/v1/agents/{id}/assign/{appId}/revision", s.op("agents.update", s.handleSetRevision))
+	m.HandleFunc("POST /api/v1/agents/{id}/{action}", s.op("commands.create", s.handleCreateAgentCommand))
 	m.HandleFunc("POST /api/v1/bulk/commands", s.op("commands.create", s.handleBulkCommands))
-	m.HandleFunc("GET /api/v1/instances/{id}/runs", s.op("runs.get", s.handleListRuns))
+	m.HandleFunc("GET /api/v1/agents/{id}/runs", s.op("runs.get", s.handleListRuns))
 	m.HandleFunc("GET /api/v1/runs/{runId}/log", s.op("runs.get", s.handleRunLog))
 
 	m.HandleFunc("GET /api/v1/applications", s.op("applications.get", s.handleListApplications))
@@ -88,8 +84,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/applications/{appId}/variables", s.op("applications.get", s.handleListAppVariables))
 	m.HandleFunc("PUT /api/v1/applications/{appId}/variables", s.op("applications.update", s.handleUpdateAppVariables))
 	m.HandleFunc("PUT /api/v1/applications/{appId}/autoheal", s.op("applications.update", s.handleSetApplicationAutoHeal))
-	m.HandleFunc("GET /api/v1/instances/{id}/assign/{appId}/variables", s.op("instances.get", s.handleListAssignedVariables))
-	m.HandleFunc("PUT /api/v1/instances/{id}/assign/{appId}/variables", s.op("instances.update", s.handleUpdateAssignedVariables))
+	m.HandleFunc("GET /api/v1/agents/{id}/assign/{appId}/variables", s.op("agents.get", s.handleListAssignedVariables))
+	m.HandleFunc("PUT /api/v1/agents/{id}/assign/{appId}/variables", s.op("agents.update", s.handleUpdateAssignedVariables))
 
 	m.HandleFunc("GET /api/v1/audit", s.op("audit.get", s.handleListAudit))
 
@@ -129,15 +125,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/agent/apps/{appId}/snapshot", s.agentAuth(s.handleAgentSnapshot))
 	m.HandleFunc("POST /api/v1/agent/status", s.agentAuth(s.handleStatus))
 	m.HandleFunc("POST /api/v1/agent/commands/{cmdId}/result", s.agentAuth(s.handleCommandResult))
-
-	// Runner fleet (controller-side, shared bearer token). Runners heartbeat,
-	// claim a tagged job, run Ansible and report the result.
-	m.HandleFunc("POST /api/v1/runner/heartbeat", s.runnerAuth(s.handleRunnerHeartbeat))
-	m.HandleFunc("POST /api/v1/runner/jobs/claim", s.runnerAuth(s.handleRunnerClaim))
-	m.HandleFunc("POST /api/v1/runner/jobs/{id}/result", s.runnerAuth(s.handleRunnerJobResult))
 }
 
-// agentAuth authenticates the agent bearer token and resolves the instance.
+// agentAuth authenticates the agent bearer token and resolves the agent.
 func (s *Server) agentAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Get("Authorization")
@@ -146,7 +136,7 @@ func (s *Server) agentAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		token := strings.TrimPrefix(header, "Bearer ")
-		inst, err := s.store.GetInstanceByToken(r.Context(), auth.Hash(token))
+		inst, err := s.store.GetAgentByToken(r.Context(), auth.Hash(token))
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				writeErr(w, http.StatusUnauthorized, "invalid token")
@@ -155,14 +145,14 @@ func (s *Server) agentAuth(next http.HandlerFunc) http.HandlerFunc {
 			s.internalError(w, r, err)
 			return
 		}
-		ctx := context.WithValue(r.Context(), ctxInstance, inst)
+		ctx := context.WithValue(r.Context(), ctxAgent, inst)
 		ctx = context.WithValue(ctx, ctxToken, token)
 		next(w, r.WithContext(ctx))
 	}
 }
 
 func (s *Server) handleCommandResult(w http.ResponseWriter, r *http.Request) {
-	inst := r.Context().Value(ctxInstance).(model.Instance)
+	inst := r.Context().Value(ctxAgent).(model.Agent)
 	cmdID, err := parseCmdID(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid command id")
@@ -189,11 +179,11 @@ func (s *Server) handleCommandResult(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	s.publishEvent(hubEvent{Type: "command", InstanceID: inst.ID, Status: body.Status})
+	s.publishEvent(hubEvent{Type: "command", AgentID: inst.ID, Status: body.Status})
 	// A completed apply should refresh the check state afterwards.
 	if body.Status == model.CmdDone {
-		if err := s.refreshInstanceState(r.Context(), inst); err != nil {
-			s.log.Warn("failed to refresh instance state", "error", err)
+		if err := s.refreshAgentState(r.Context(), inst); err != nil {
+			s.log.Warn("failed to refresh agent state", "error", err)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

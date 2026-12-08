@@ -10,8 +10,8 @@ import (
 )
 
 type bulkCommandError struct {
-	InstanceID string `json:"instance_id"`
-	Error      string `json:"error"`
+	AgentID string `json:"agent_id"`
+	Error   string `json:"error"`
 }
 
 type bulkCommandResult struct {
@@ -21,13 +21,13 @@ type bulkCommandResult struct {
 }
 
 // handleBulkCommands queues a check or apply for every application assigned to
-// the selected instances. It is intentionally best-effort: one forbidden or
+// the selected agents. It is intentionally best-effort: one forbidden or
 // missing host must not prevent the rest of the batch from being queued.
 func (s *Server) handleBulkCommands(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Action      string   `json:"action"`
-		InstanceIDs []string `json:"instance_ids"`
-		AppID       int64    `json:"app_id"`
+		Action   string   `json:"action"`
+		AgentIDs []string `json:"agent_ids"`
+		AppID    int64    `json:"app_id"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid body: "+err.Error())
@@ -37,37 +37,37 @@ func (s *Server) handleBulkCommands(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "action must be check|apply")
 		return
 	}
-	if len(body.InstanceIDs) == 0 {
-		writeErr(w, http.StatusBadRequest, "instance_ids is required")
+	if len(body.AgentIDs) == 0 {
+		writeErr(w, http.StatusBadRequest, "agent_ids is required")
 		return
 	}
-	if len(body.InstanceIDs) > 200 {
-		writeErr(w, http.StatusBadRequest, "at most 200 instances per batch")
+	if len(body.AgentIDs) > 200 {
+		writeErr(w, http.StatusBadRequest, "at most 200 agents per batch")
 		return
 	}
-	seen := make(map[string]bool, len(body.InstanceIDs))
+	seen := make(map[string]bool, len(body.AgentIDs))
 	out := bulkCommandResult{}
-	for _, id := range body.InstanceIDs {
+	for _, id := range body.AgentIDs {
 		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
-		inst, err := s.store.GetInstance(r.Context(), id)
+		inst, err := s.store.GetAgent(r.Context(), id)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				out.Errors = append(out.Errors, bulkCommandError{InstanceID: id, Error: "instance not found"})
+				out.Errors = append(out.Errors, bulkCommandError{AgentID: id, Error: "agent not found"})
 				continue
 			}
-			out.Errors = append(out.Errors, bulkCommandError{InstanceID: id, Error: err.Error()})
+			out.Errors = append(out.Errors, bulkCommandError{AgentID: id, Error: err.Error()})
 			continue
 		}
 		if !s.allow(r, "commands.create", inst.Project) {
-			out.Errors = append(out.Errors, bulkCommandError{InstanceID: id, Error: "forbidden: project scope " + inst.Project})
+			out.Errors = append(out.Errors, bulkCommandError{AgentID: id, Error: "forbidden: project scope " + inst.Project})
 			continue
 		}
 		assignments, err := s.store.ListAssignments(r.Context(), id)
 		if err != nil {
-			out.Errors = append(out.Errors, bulkCommandError{InstanceID: id, Error: err.Error()})
+			out.Errors = append(out.Errors, bulkCommandError{AgentID: id, Error: err.Error()})
 			continue
 		}
 		if body.AppID > 0 {
@@ -90,16 +90,16 @@ func (s *Server) handleBulkCommands(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if _, err := s.store.CreateCommand(r.Context(), model.Command{
-				InstanceID: id,
-				AppID:      a.AppID,
-				Action:     body.Action,
+				AgentID: id,
+				AppID:   a.AppID,
+				Action:  body.Action,
 			}); err != nil {
-				out.Errors = append(out.Errors, bulkCommandError{InstanceID: id, Error: err.Error()})
+				out.Errors = append(out.Errors, bulkCommandError{AgentID: id, Error: err.Error()})
 				break
 			}
 			out.Queued++
 		}
-		s.publishEvent(hubEvent{Type: "command", InstanceID: id, Mode: body.Action, Status: model.CmdPending})
+		s.publishEvent(hubEvent{Type: "command", AgentID: id, Mode: body.Action, Status: model.CmdPending})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

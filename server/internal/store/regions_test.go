@@ -25,13 +25,13 @@ func TestRegionCatalogCRUDAndRenameCascade(t *testing.T) {
 		t.Fatalf("case-insensitive duplicate: want ErrConflict, got %v", err)
 	}
 
-	if _, err := st.CreateInstance(ctx, model.Instance{
+	if _, err := st.CreateAgent(ctx, model.Agent{
 		ID: "ins-1", Name: "one", TokenHash: "h1", Region: "eu-west-1",
 	}); err != nil {
-		t.Fatalf("create instance: %v", err)
+		t.Fatalf("create agent: %v", err)
 	}
 	regions, err := st.ListRegions(ctx)
-	if err != nil || len(regions) != 1 || regions[0].Instances != 1 {
+	if err != nil || len(regions) != 1 || regions[0].Agents != 1 {
 		t.Fatalf("list regions: %v %+v", err, regions)
 	}
 
@@ -40,13 +40,13 @@ func TestRegionCatalogCRUDAndRenameCascade(t *testing.T) {
 	if err := st.UpdateRegion(ctx, region); err != nil {
 		t.Fatalf("rename region: %v", err)
 	}
-	inst, err := st.GetInstance(ctx, "ins-1")
+	inst, err := st.GetAgent(ctx, "ins-1")
 	if err != nil || inst.Region != "eu-west-primary" {
-		t.Fatalf("instance region after rename = %q err=%v", inst.Region, err)
+		t.Fatalf("agent region after rename = %q err=%v", inst.Region, err)
 	}
 
 	got, err := st.GetRegionByID(ctx, region.ID)
-	if err != nil || got.Name != "eu-west-primary" || got.Description != "Paris primary" || got.Instances != 1 {
+	if err != nil || got.Name != "eu-west-primary" || got.Description != "Paris primary" || got.Agents != 1 {
 		t.Fatalf("get region: %v %+v", err, got)
 	}
 

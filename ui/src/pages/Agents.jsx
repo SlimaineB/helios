@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ClipboardCheck, LayoutGrid, List, Network, Play, RefreshCw, Server } from 'lucide-react'
-import { api, stateLabel, instanceOnline, DEFAULT_PROJECT, projectForApi, projectLabel } from '../api/client.js'
+import { api, stateLabel, agentOnline, DEFAULT_PROJECT, projectForApi, projectLabel } from '../api/client.js'
 import Badge from '../components/Badge.jsx'
 import AutoHealChip, { hostAutoHealOn } from '../components/AutoHealChip.jsx'
 import { useCommandRunner } from '../hooks/useCommandRunner.js'
@@ -13,7 +13,7 @@ import CopyButton from '../components/CopyButton.jsx'
 import RegionPicker from '../components/RegionPicker.jsx'
 import { SkeletonCard } from '../components/Skeleton.jsx'
 import TopologyView from '../components/TopologyView.jsx'
-import InstancesCard from '../components/InstancesCard.jsx'
+import AgentsCard from '../components/AgentsCard.jsx'
 import TagList, { parseTags } from '../components/TagList.jsx'
 import QuickMenu from '../components/QuickMenu.jsx'
 import SearchBox from '../components/SearchBox.jsx'
@@ -25,7 +25,7 @@ import { useUrlState } from '../hooks/useUrlState.js'
 const PAGE_SIZE = 20
 const TOPOLOGY_LIMIT = 300
 
-const online = (inst) => instanceOnline(inst)
+const online = (inst) => agentOnline(inst)
 
 const fmtTime = (t) => (t ? new Date(t).toLocaleTimeString() : '—')
 
@@ -34,7 +34,7 @@ function appState(app) {
   return s === 'failed' ? 'error' : s || 'unknown'
 }
 
-function instanceMatches(inst, query) {
+function agentMatches(inst, query) {
   return matchesSearch([inst.name, inst.id, inst.project, inst.region, ...(inst.tags || [])].join(' '), query)
 }
 
@@ -45,7 +45,7 @@ function appMatches(inst, app, { appFilter, stateFilter, q }) {
   return true
 }
 
-function instanceSummary(inst) {
+function agentSummary(inst) {
   const apps = inst.apps || []
   return apps.reduce((acc, a) => {
     acc.total++
@@ -60,10 +60,10 @@ function instanceSummary(inst) {
   }, { total: 0, synced: 0, drift: 0, failed: 0, stuck: 0, unknown: 0, autoheal: 0 })
 }
 
-function InstancesTree({ instances, onCheckAll, onApplyAll, onHostAutoHeal, can, selected, onSelect }) {
+function AgentsTree({ agents, onCheckAll, onApplyAll, onHostAutoHeal, can, selected, onSelect }) {
   const rows = useMemo(
-    () => [...instances].sort((a, b) => (a.project || '~').localeCompare(b.project || '~') || a.name.localeCompare(b.name)),
-    [instances],
+    () => [...agents].sort((a, b) => (a.project || '~').localeCompare(b.project || '~') || a.name.localeCompare(b.name)),
+    [agents],
   )
 
   return (
@@ -73,7 +73,7 @@ function InstancesTree({ instances, onCheckAll, onApplyAll, onHostAutoHeal, can,
           <tr>
             <th style={{ width: '36px' }} aria-label="Select" />
             <th style={{ width: '36px' }} aria-label="Status" />
-            <th>Instance</th>
+            <th>Agent</th>
             <th style={{ width: '150px' }}>Project</th>
             <th style={{ width: '160px' }}>Server</th>
             <th style={{ width: '190px' }}>Applications</th>
@@ -85,12 +85,12 @@ function InstancesTree({ instances, onCheckAll, onApplyAll, onHostAutoHeal, can,
         <tbody>
           {rows.map((inst) => {
             const isOnline = online(inst)
-            const c = instanceSummary(inst)
+            const c = agentSummary(inst)
             const hostOn = hostAutoHealOn(inst)
             const hostState = !isOnline ? 'offline' : inst.state === 'ok' ? 'ok' : inst.state || 'unknown'
             const canRun = can('commands', 'create') && c.total > 0
             const menu = [
-              { label: 'Open details', icon: Server, to: `/instances/${inst.id}` },
+              { label: 'Open details', icon: Server, to: `/agents/${inst.id}` },
               { separator: true },
               { label: 'Check all applications', icon: ClipboardCheck, onClick: () => onCheckAll?.(inst), disabled: !canRun },
               { label: 'Apply all applications', icon: Play, onClick: () => onApplyAll?.(inst), disabled: !canRun },
@@ -102,7 +102,7 @@ function InstancesTree({ instances, onCheckAll, onApplyAll, onHostAutoHeal, can,
                 label: hostOn ? 'Disable host auto-heal' : 'Enable host auto-heal',
                 icon: RefreshCw,
                 onClick: () => onHostAutoHeal?.(inst, !hostOn),
-                disabled: !can('instances', 'update'),
+                disabled: !can('agents', 'update'),
               },
             ]
             return (
@@ -124,7 +124,7 @@ function InstancesTree({ instances, onCheckAll, onApplyAll, onHostAutoHeal, can,
                 </td>
                 <td>
                   <div className="cell-title">
-                    <Link to={`/instances/${inst.id}`} className="instance-link">
+                    <Link to={`/agents/${inst.id}`} className="agent-link">
                       <strong>{inst.name}</strong>
                     </Link>
                     <span className="cell-sub">
@@ -165,7 +165,7 @@ function InstancesTree({ instances, onCheckAll, onApplyAll, onHostAutoHeal, can,
                 <td className="muted">{fmtTime(inst.last_check_at)}</td>
                 <td>
                   <div className="row-actions">
-                    <Link className="btn ghost small" to={`/instances/${inst.id}`}>Open</Link>
+                    <Link className="btn ghost small" to={`/agents/${inst.id}`}>Open</Link>
                     <QuickMenu label={`Actions for ${inst.name}`} items={menu} />
                   </div>
                 </td>
@@ -178,14 +178,14 @@ function InstancesTree({ instances, onCheckAll, onApplyAll, onHostAutoHeal, can,
   )
 }
 
-export default function Instances() {
+export default function Agents() {
   const { can } = useAuth()
   const [searchParams] = useSearchParams()
-  const [instances, setInstances] = useState([])
+  const [agents, setAgents] = useState([])
   const [total, setTotal] = useState(0)
   const [facets, setFacets] = useState({ projects: [], tags: [], apps: [] })
   const [serverStats, setServerStats] = useState(null)
-  const [topologyInstances, setTopologyInstances] = useState([])
+  const [topologyAgents, setTopologyAgents] = useState([])
   const [topologyTotal, setTopologyTotal] = useState(0)
   const [topologyFetched, setTopologyFetched] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -206,7 +206,7 @@ export default function Instances() {
   const [selected, setSelected] = useState(() => new Set())
   const [bulkBusy, setBulkBusy] = useState('')
   const listDefaults = useMemo(() => {
-    const saved = localStorage.getItem('helios_instances_view')
+    const saved = localStorage.getItem('helios_agents_view')
     return {
       q: '',
       state: '',
@@ -244,14 +244,14 @@ export default function Instances() {
       if (tagFilter) params.set('tag', tagFilter)
       if (onlineOnly) params.set('online', '1')
       const [d, projectList, regionList] = await Promise.all([
-        api.instances(`?${params}`),
+        api.agents(`?${params}`),
         api.projects().catch(() => []),
         api.regions().catch(() => []),
       ])
       if (seq !== reqSeq.current) return
       const items = Array.isArray(d.items) ? d.items : []
       const nextTotal = Number(d.total) || 0
-      setInstances(items)
+      setAgents(items)
       setTotal(nextTotal)
       setFacets(d.facets || { projects: [], tags: [], apps: [] })
       setServerStats(d.stats || null)
@@ -281,17 +281,17 @@ export default function Instances() {
   const applyAppFilter = (v) => setList({ app: v, offset: 0 })
   const applyProjectFilter = (v) => setList({ project: v, offset: 0 })
 
-  const addInstance = async (e) => {
+  const addAgent = async (e) => {
     e.preventDefault()
     setRegError('')
     try {
-      const res = await api.createInstance(regName.trim(), projectForApi(regProject), regRegion.trim(), parseTags(regTags))
+      const res = await api.createAgent(regName.trim(), projectForApi(regProject), regRegion.trim(), parseTags(regTags))
       setRegResult(res)
       setRegName('')
       setRegProject(DEFAULT_PROJECT)
       setRegRegion('')
       setRegTags('')
-      toast.success('Instance registered')
+      toast.success('Agent registered')
       refresh()
     } catch (err) {
       setRegError(err.message)
@@ -334,7 +334,7 @@ export default function Instances() {
 
   const toggleHostAutoHeal = async (inst, enabled) => {
     try {
-      await api.setInstanceAutoHeal(inst.id, enabled)
+      await api.setAgentAutoHeal(inst.id, enabled)
       toast.success(enabled ? 'Host auto-apply enabled' : 'Host auto-apply disabled')
       refresh()
     } catch (e) {
@@ -378,10 +378,10 @@ export default function Instances() {
     if (appFilter) params.set('app_id', appFilter)
     if (tagFilter) params.set('tag', tagFilter)
     if (onlineOnly) params.set('online', '1')
-    api.instances(`?${params}`).then((d) => {
+    api.agents(`?${params}`).then((d) => {
       if (cancelled) return
       const items = Array.isArray(d.items) ? d.items : []
-      setTopologyInstances(items.map((inst) => ({
+      setTopologyAgents(items.map((inst) => ({
         ...inst,
         apps: (inst.apps || []).filter((a) => appMatches(inst, a, { appFilter, stateFilter, q })),
       })))
@@ -397,12 +397,12 @@ export default function Instances() {
     total: serverStats?.total ?? total,
     ok: serverStats?.synced ?? 0,
     drift: serverStats?.drift ?? 0,
-    offline: serverStats?.offline ?? instances.filter((i) => !online(i)).length,
+    offline: serverStats?.offline ?? agents.filter((i) => !online(i)).length,
   }
 
   const changeView = (next) => {
     setList({ view: next })
-    localStorage.setItem('helios_instances_view', next)
+    localStorage.setItem('helios_agents_view', next)
   }
 
   const toggleSelected = (id) =>
@@ -413,7 +413,7 @@ export default function Instances() {
       return next
     })
 
-  const pageItems = instances
+  const pageItems = agents
   const pageAllSelected = pageItems.length > 0 && pageItems.every((i) => selected.has(i.id))
   const togglePageSelection = () => {
     const ids = pageItems.map((i) => i.id)
@@ -460,7 +460,7 @@ export default function Instances() {
   if (loading) {
     return (
       <section>
-        <h1>Instances</h1>
+        <h1>Agents</h1>
         <div className="skeleton-grid">
           {[1, 2, 3].map((i) => <SkeletonCard key={i} />)}
         </div>
@@ -470,10 +470,10 @@ export default function Instances() {
 
   return (
     <section>
-      <h1>Instances</h1>
+      <h1>Agents</h1>
 
       <div className="stats">
-        <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{stats.total}</span><span className="stat-label">Instances</span></div>
+        <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{stats.total}</span><span className="stat-label">Agents</span></div>
         <div className="stat-card"><span className="stat-dot ok" /><span className="stat-num">{stats.ok}</span><span className="stat-label">Synced apps</span></div>
         <div className="stat-card"><span className="stat-dot drift" /><span className="stat-num">{stats.drift}</span><span className="stat-label">Drifted apps</span></div>
         <div className="stat-card"><span className="stat-dot offline" /><span className="stat-num">{stats.offline}</span><span className="stat-label">Offline</span></div>
@@ -531,9 +531,9 @@ export default function Instances() {
           type="button"
           className="filter-add"
           onClick={() => setShowReg(true)}
-          disabled={!can('instances', 'create')}
+          disabled={!can('agents', 'create')}
         >
-          ＋ Register instance
+          ＋ Register agent
         </button>
       </div>
 
@@ -563,7 +563,7 @@ export default function Instances() {
 
       <div className="row-toolbar">
         <span className="muted">
-          {pageItems.length} of {total} instance{total === 1 ? '' : 's'}
+          {pageItems.length} of {total} agent{total === 1 ? '' : 's'}
         </span>
         {view !== 'topology' && pageItems.length > 0 && (
           <label className="bulk-select-page">
@@ -629,16 +629,16 @@ export default function Instances() {
       )}
 
       {showReg && (
-        <Modal title="Register an instance" onClose={closeReg}>
+        <Modal title="Register an agent" onClose={closeReg}>
           {regResult ? (
             <div className="form-card">
-              <p><strong>{regResult.instance.name}</strong> registered. The bootstrap token is only shown once — put it in the agent&apos;s config:</p>
+              <p><strong>{regResult.agent.name}</strong> registered. The bootstrap token is only shown once — put it in the agent&apos;s config:</p>
               <pre className="token-pre">
                 server: {`${location.origin || location.protocol + '//' + location.host}`}
                 {'\n'}
                 token: {regResult.token}
                 {'\n'}
-                instance_id: {regResult.instance.id}
+                agent_id: {regResult.agent.id}
               </pre>
               {installCommand && (
                 <>
@@ -652,8 +652,8 @@ export default function Instances() {
               </div>
             </div>
           ) : (
-            <form className="form-card" onSubmit={addInstance}>
-              <label>Instance name<input autoFocus value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="e.g. web-prod-01" /></label>
+            <form className="form-card" onSubmit={addAgent}>
+              <label>Agent name<input autoFocus value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="e.g. web-prod-01" /></label>
               <label>Project<select required value={regProject} onChange={(e) => setRegProject(e.target.value)}><option value={DEFAULT_PROJECT}>default (global)</option>{regProject !== DEFAULT_PROJECT && !projects.some((p) => p.name === regProject) && <option value={regProject}>{regProject}</option>}{projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select><span className="sub">Required · scopes RBAC and the repository allowlist.</span></label>
               <div className="form-field">
                 <span className="form-field-label">Region</span>
@@ -683,7 +683,7 @@ export default function Instances() {
       {total === 0 ? (
         <div className="empty">
           <p className="muted">
-            {filtersActive ? 'No instances match these filters.' : 'No instances yet. Register one to get started.'}
+            {filtersActive ? 'No agents match these filters.' : 'No agents yet. Register one to get started.'}
           </p>
         </div>
       ) : view === 'topology' ? (
@@ -694,16 +694,16 @@ export default function Instances() {
             </p>
           )}
           <TopologyView
-            instances={topologyInstances}
-            emptyMessage="No instances match these filters."
+            agents={topologyAgents}
+            emptyMessage="No agents match these filters."
           />
         </>
       ) : view === 'cards' ? (
         <div className="cards-grid">
           {pageItems.map((inst) => (
-            <InstancesCard
+            <AgentsCard
               key={inst.id}
-              instance={inst}
+              agent={inst}
               onHostAutoHeal={toggleHostAutoHeal}
               onCheckAll={(i) => runAll(i, 'check')}
               onApplyAll={(i) => runAll(i, 'apply')}
@@ -713,8 +713,8 @@ export default function Instances() {
           ))}
         </div>
       ) : (
-        <InstancesTree
-          instances={pageItems}
+        <AgentsTree
+          agents={pageItems}
           onHostAutoHeal={toggleHostAutoHeal}
           onCheckAll={(i) => runAll(i, 'check')}
           onApplyAll={(i) => runAll(i, 'apply')}
@@ -732,7 +732,7 @@ export default function Instances() {
           offset={pageOff}
           onPage={(offset) => setList({ offset }, { push: true })}
           onLimit={(limit) => setList({ limit, offset: 0 })}
-          label="instances"
+          label="agents"
         />
       )}
     </section>

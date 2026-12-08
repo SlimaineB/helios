@@ -201,7 +201,7 @@ func TestResolveTTLReusesBranchCommit(t *testing.T) {
 	}
 }
 
-func TestResolveTTLSharedAcrossCacheInstances(t *testing.T) {
+func TestResolveTTLSharedAcrossCacheAgents(t *testing.T) {
 	repo, first := makeRepo(t)
 	dir := t.TempDir()
 	locker := &memoryLocker{}

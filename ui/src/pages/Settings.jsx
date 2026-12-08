@@ -266,7 +266,6 @@ export default function Settings() {
             <SettingRow label="Base URL" value={<span className="mono">{data.base_url || '—'}</span>} />
             <SettingRow label="Store" value={<span className="mono">{data.store || '—'}</span>} />
             <SettingRow label="Repository snapshot cache" value={yesNo(features.repo_cache)} />
-            <SettingRow label="Runner API" hint="HELIOS_RUNNER_TOKEN" value={yesNo(features.runner)} />
             <SettingRow label="GitOps controller" value={yesNo(features.gitops)} />
           </div>
         </div>

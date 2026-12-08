@@ -20,7 +20,7 @@ import (
 )
 
 const schema = `
-CREATE TABLE IF NOT EXISTS instances (
+CREATE TABLE IF NOT EXISTS agents (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
   token_hash  TEXT NOT NULL UNIQUE,
@@ -33,8 +33,6 @@ CREATE TABLE IF NOT EXISTS instances (
   project     TEXT NOT NULL DEFAULT '',
   region      TEXT NOT NULL DEFAULT '',
   tags        TEXT NOT NULL DEFAULT '[]',
-  execution_mode TEXT NOT NULL DEFAULT 'agent',
-  inventory_host TEXT NOT NULL DEFAULT '',
   autoheal    INTEGER NOT NULL DEFAULT 1,
   poll_interval INTEGER NOT NULL DEFAULT 0,
   host_info   TEXT NOT NULL DEFAULT '{}',
@@ -55,8 +53,6 @@ CREATE TABLE IF NOT EXISTS applications (
   sync_interval INTEGER NOT NULL DEFAULT 0,
   ignore_paths  TEXT NOT NULL DEFAULT '',
   project       TEXT NOT NULL DEFAULT '',
-  execution_mode TEXT NOT NULL DEFAULT 'agent',
-  runner_tags   TEXT NOT NULL DEFAULT '[]',
   tags          TEXT NOT NULL DEFAULT '[]',
   created_at    TEXT NOT NULL
 );
@@ -75,7 +71,7 @@ CREATE TABLE IF NOT EXISTS repositories (
 );
 
 CREATE TABLE IF NOT EXISTS assignments (
-  instance_id  TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+  agent_id  TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
   app_id       INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
   autoheal     INTEGER,
   last_check_at TEXT NOT NULL DEFAULT '',
@@ -84,7 +80,7 @@ CREATE TABLE IF NOT EXISTS assignments (
   stuck_at      TEXT NOT NULL DEFAULT '',
   target_revision TEXT NOT NULL DEFAULT '',
   created_at   TEXT NOT NULL,
-  PRIMARY KEY (instance_id, app_id)
+  PRIMARY KEY (agent_id, app_id)
 );
 
 CREATE TABLE IF NOT EXISTS variables (
@@ -96,18 +92,17 @@ CREATE TABLE IF NOT EXISTS variables (
 );
 
 CREATE TABLE IF NOT EXISTS assignment_variables (
-  instance_id TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
   app_id      INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
   key         TEXT NOT NULL,
   value       TEXT NOT NULL,
   is_secret   INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (instance_id, app_id, key)
+  PRIMARY KEY (agent_id, app_id, key)
 );
 
 CREATE TABLE IF NOT EXISTS runs (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  instance_id   TEXT NOT NULL,
-  runner_id     TEXT NOT NULL DEFAULT '',
+  agent_id   TEXT NOT NULL,
   app_id        INTEGER NOT NULL,
   mode          TEXT NOT NULL,
   status        TEXT NOT NULL,
@@ -125,15 +120,15 @@ CREATE TABLE IF NOT EXISTS runs (
   started_at    TEXT NOT NULL,
   finished_at   TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_runs_instance ON runs(instance_id);
+CREATE INDEX IF NOT EXISTS idx_runs_agent ON runs(agent_id);
 CREATE INDEX IF NOT EXISTS idx_runs_app ON runs(app_id);
-CREATE INDEX IF NOT EXISTS idx_runs_latest ON runs(instance_id, app_id, mode, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_latest ON runs(agent_id, app_id, mode, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_app_latest ON runs(app_id, mode, id DESC);
-CREATE INDEX IF NOT EXISTS idx_instances_name ON instances(name, id);
+CREATE INDEX IF NOT EXISTS idx_agents_name ON agents(name, id);
 CREATE INDEX IF NOT EXISTS idx_assignments_app ON assignments(app_id);
 CREATE TABLE IF NOT EXISTS commands (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  instance_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
   app_id      INTEGER NOT NULL,
   action      TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'pending',
@@ -143,36 +138,8 @@ CREATE TABLE IF NOT EXISTS commands (
   done_at     TEXT,
   claimed_at  TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_commands_instance ON commands(instance_id);
-CREATE INDEX IF NOT EXISTS idx_commands_pending ON commands(instance_id, status);
-
-CREATE TABLE IF NOT EXISTS runners (
-  id           TEXT PRIMARY KEY,
-  tags         TEXT NOT NULL DEFAULT '[]',
-  max_parallel INTEGER NOT NULL DEFAULT 2,
-  version      TEXT NOT NULL DEFAULT '',
-  runtime      TEXT NOT NULL DEFAULT '{}',
-  last_seen    TEXT NOT NULL,
-  created_at   TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_runners_last_seen ON runners(last_seen);
-
-CREATE TABLE IF NOT EXISTS runner_jobs (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id        INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
-  mode          TEXT NOT NULL,
-  trigger       TEXT NOT NULL DEFAULT '',
-  status        TEXT NOT NULL DEFAULT 'queued',
-  required_tags TEXT NOT NULL DEFAULT '[]',
-  runner_id     TEXT NOT NULL DEFAULT '',
-  run_id        INTEGER NOT NULL DEFAULT 0,
-  error         TEXT NOT NULL DEFAULT '',
-  created_at    TEXT NOT NULL,
-  claimed_at    TEXT,
-  finished_at   TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_runner_jobs_status ON runner_jobs(status, id);
-CREATE INDEX IF NOT EXISTS idx_runner_jobs_app ON runner_jobs(app_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_commands_agent ON commands(agent_id);
+CREATE INDEX IF NOT EXISTS idx_commands_pending ON commands(agent_id, status);
 
 CREATE TABLE IF NOT EXISTS projects (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -285,7 +252,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at);
 // tm()/parseTime() helpers work unchanged on both backends; bool-ish columns
 // stay INTEGER to match the existing scan code.
 const pgSchema = `
-CREATE TABLE IF NOT EXISTS instances (
+CREATE TABLE IF NOT EXISTS agents (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
   token_hash  TEXT NOT NULL UNIQUE,
@@ -298,8 +265,6 @@ CREATE TABLE IF NOT EXISTS instances (
   project     TEXT NOT NULL DEFAULT '',
   region      TEXT NOT NULL DEFAULT '',
   tags        TEXT NOT NULL DEFAULT '[]',
-  execution_mode TEXT NOT NULL DEFAULT 'agent',
-  inventory_host TEXT NOT NULL DEFAULT '',
   autoheal    INTEGER NOT NULL DEFAULT 1,
   poll_interval INTEGER NOT NULL DEFAULT 0,
   host_info   TEXT NOT NULL DEFAULT '{}',
@@ -320,8 +285,6 @@ CREATE TABLE IF NOT EXISTS applications (
   sync_interval INTEGER NOT NULL DEFAULT 0,
   ignore_paths  TEXT NOT NULL DEFAULT '',
   project       TEXT NOT NULL DEFAULT '',
-  execution_mode TEXT NOT NULL DEFAULT 'agent',
-  runner_tags   TEXT NOT NULL DEFAULT '[]',
   tags          TEXT NOT NULL DEFAULT '[]',
   created_at    TEXT NOT NULL
 );
@@ -340,7 +303,7 @@ CREATE TABLE IF NOT EXISTS repositories (
 );
 
 CREATE TABLE IF NOT EXISTS assignments (
-  instance_id  TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+  agent_id  TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
   app_id       BIGINT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
   autoheal     INTEGER,
   last_check_at TEXT NOT NULL DEFAULT '',
@@ -349,7 +312,7 @@ CREATE TABLE IF NOT EXISTS assignments (
   stuck_at      TEXT NOT NULL DEFAULT '',
   target_revision TEXT NOT NULL DEFAULT '',
   created_at   TEXT NOT NULL,
-  PRIMARY KEY (instance_id, app_id)
+  PRIMARY KEY (agent_id, app_id)
 );
 
 CREATE TABLE IF NOT EXISTS variables (
@@ -361,18 +324,17 @@ CREATE TABLE IF NOT EXISTS variables (
 );
 
 CREATE TABLE IF NOT EXISTS assignment_variables (
-  instance_id TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
   app_id      BIGINT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
   key         TEXT NOT NULL,
   value       TEXT NOT NULL,
   is_secret   INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (instance_id, app_id, key)
+  PRIMARY KEY (agent_id, app_id, key)
 );
 
 CREATE TABLE IF NOT EXISTS runs (
   id            BIGSERIAL PRIMARY KEY,
-  instance_id   TEXT NOT NULL,
-  runner_id     TEXT NOT NULL DEFAULT '',
+  agent_id   TEXT NOT NULL,
   app_id        BIGINT NOT NULL,
   mode          TEXT NOT NULL,
   status        TEXT NOT NULL,
@@ -390,15 +352,15 @@ CREATE TABLE IF NOT EXISTS runs (
   started_at    TEXT NOT NULL,
   finished_at   TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_runs_instance ON runs(instance_id);
+CREATE INDEX IF NOT EXISTS idx_runs_agent ON runs(agent_id);
 CREATE INDEX IF NOT EXISTS idx_runs_app ON runs(app_id);
-CREATE INDEX IF NOT EXISTS idx_runs_latest ON runs(instance_id, app_id, mode, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_latest ON runs(agent_id, app_id, mode, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_app_latest ON runs(app_id, mode, id DESC);
-CREATE INDEX IF NOT EXISTS idx_instances_name ON instances(name, id);
+CREATE INDEX IF NOT EXISTS idx_agents_name ON agents(name, id);
 CREATE INDEX IF NOT EXISTS idx_assignments_app ON assignments(app_id);
 CREATE TABLE IF NOT EXISTS commands (
   id          BIGSERIAL PRIMARY KEY,
-  instance_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
   app_id      BIGINT NOT NULL,
   action      TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'pending',
@@ -408,36 +370,8 @@ CREATE TABLE IF NOT EXISTS commands (
   done_at     TEXT,
   claimed_at  TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_commands_instance ON commands(instance_id);
-CREATE INDEX IF NOT EXISTS idx_commands_pending ON commands(instance_id, status);
-
-CREATE TABLE IF NOT EXISTS runners (
-  id           TEXT PRIMARY KEY,
-  tags         TEXT NOT NULL DEFAULT '[]',
-  max_parallel INTEGER NOT NULL DEFAULT 2,
-  version      TEXT NOT NULL DEFAULT '',
-  runtime      TEXT NOT NULL DEFAULT '{}',
-  last_seen    TEXT NOT NULL,
-  created_at   TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_runners_last_seen ON runners(last_seen);
-
-CREATE TABLE IF NOT EXISTS runner_jobs (
-  id            BIGSERIAL PRIMARY KEY,
-  app_id        INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
-  mode          TEXT NOT NULL,
-  trigger       TEXT NOT NULL DEFAULT '',
-  status        TEXT NOT NULL DEFAULT 'queued',
-  required_tags TEXT NOT NULL DEFAULT '[]',
-  runner_id     TEXT NOT NULL DEFAULT '',
-  run_id        INTEGER NOT NULL DEFAULT 0,
-  error         TEXT NOT NULL DEFAULT '',
-  created_at    TEXT NOT NULL,
-  claimed_at    TEXT,
-  finished_at   TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_runner_jobs_status ON runner_jobs(status, id);
-CREATE INDEX IF NOT EXISTS idx_runner_jobs_app ON runner_jobs(app_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_commands_agent ON commands(agent_id);
+CREATE INDEX IF NOT EXISTS idx_commands_pending ON commands(agent_id, status);
 
 CREATE TABLE IF NOT EXISTS projects (
   id            BIGSERIAL PRIMARY KEY,
@@ -682,29 +616,22 @@ func initPostgresSchema(db *sql.DB) error {
 		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS inventory_path TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS inventory_source TEXT NOT NULL DEFAULT 'repo'`,
 		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS inventory_data TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS execution_mode TEXT NOT NULL DEFAULT 'agent'`,
-		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS runner_tags TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE applications ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`,
-		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS project TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS region TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`,
-		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS execution_mode TEXT NOT NULL DEFAULT 'agent'`,
-		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS inventory_host TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS autoheal INTEGER NOT NULL DEFAULT 1`,
-		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS poll_interval INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE instances ADD COLUMN IF NOT EXISTS host_info TEXT NOT NULL DEFAULT '{}'`,
-		`ALTER TABLE runners ADD COLUMN IF NOT EXISTS max_parallel INTEGER NOT NULL DEFAULT 2`,
-		`ALTER TABLE runners ADD COLUMN IF NOT EXISTS runtime TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE agents ADD COLUMN IF NOT EXISTS project TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE agents ADD COLUMN IF NOT EXISTS region TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE agents ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE agents ADD COLUMN IF NOT EXISTS autoheal INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE agents ADD COLUMN IF NOT EXISTS poll_interval INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE agents ADD COLUMN IF NOT EXISTS host_info TEXT NOT NULL DEFAULT '{}'`,
 		`ALTER TABLE assignments ADD COLUMN IF NOT EXISTS target_revision TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE commands ADD COLUMN IF NOT EXISTS claimed_at TEXT`,
-		`ALTER TABLE runs ADD COLUMN IF NOT EXISTS runner_id TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := conn.ExecContext(ctx, ddl); err != nil {
 			return fmt.Errorf("postgres migrate: %w", err)
 		}
 	}
-	if _, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_instances_project_name ON instances(project, name, id)`); err != nil {
-		return fmt.Errorf("postgres instance project index: %w", err)
+	if _, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_agents_project_name ON agents(project, name, id)`); err != nil {
+		return fmt.Errorf("postgres agent project index: %w", err)
 	}
 	if _, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_assignments_stuck ON assignments(stuck, stuck_at)`); err != nil {
 		return fmt.Errorf("postgres stuck assignment index: %w", err)
@@ -839,22 +766,15 @@ func migrate(db *sql.DB) error {
 		{"applications", "inventory_path", "ALTER TABLE applications ADD COLUMN inventory_path TEXT NOT NULL DEFAULT ''"},
 		{"applications", "inventory_source", "ALTER TABLE applications ADD COLUMN inventory_source TEXT NOT NULL DEFAULT 'repo'"},
 		{"applications", "inventory_data", "ALTER TABLE applications ADD COLUMN inventory_data TEXT NOT NULL DEFAULT ''"},
-		{"applications", "execution_mode", "ALTER TABLE applications ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'agent'"},
-		{"applications", "runner_tags", "ALTER TABLE applications ADD COLUMN runner_tags TEXT NOT NULL DEFAULT '[]'"},
 		{"applications", "tags", "ALTER TABLE applications ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'"},
-		{"instances", "project", "ALTER TABLE instances ADD COLUMN project TEXT NOT NULL DEFAULT ''"},
-		{"instances", "region", "ALTER TABLE instances ADD COLUMN region TEXT NOT NULL DEFAULT ''"},
-		{"instances", "tags", "ALTER TABLE instances ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'"},
-		{"instances", "execution_mode", "ALTER TABLE instances ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'agent'"},
-		{"instances", "inventory_host", "ALTER TABLE instances ADD COLUMN inventory_host TEXT NOT NULL DEFAULT ''"},
-		{"instances", "autoheal", "ALTER TABLE instances ADD COLUMN autoheal INTEGER NOT NULL DEFAULT 1"},
-		{"instances", "poll_interval", "ALTER TABLE instances ADD COLUMN poll_interval INTEGER NOT NULL DEFAULT 0"},
-		{"instances", "host_info", "ALTER TABLE instances ADD COLUMN host_info TEXT NOT NULL DEFAULT '{}'"},
+		{"agents", "project", "ALTER TABLE agents ADD COLUMN project TEXT NOT NULL DEFAULT ''"},
+		{"agents", "region", "ALTER TABLE agents ADD COLUMN region TEXT NOT NULL DEFAULT ''"},
+		{"agents", "tags", "ALTER TABLE agents ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'"},
+		{"agents", "autoheal", "ALTER TABLE agents ADD COLUMN autoheal INTEGER NOT NULL DEFAULT 1"},
+		{"agents", "poll_interval", "ALTER TABLE agents ADD COLUMN poll_interval INTEGER NOT NULL DEFAULT 0"},
+		{"agents", "host_info", "ALTER TABLE agents ADD COLUMN host_info TEXT NOT NULL DEFAULT '{}'"},
 		{"assignments", "target_revision", "ALTER TABLE assignments ADD COLUMN target_revision TEXT NOT NULL DEFAULT ''"},
 		{"commands", "claimed_at", "ALTER TABLE commands ADD COLUMN claimed_at TEXT"},
-		{"runners", "max_parallel", "ALTER TABLE runners ADD COLUMN max_parallel INTEGER NOT NULL DEFAULT 2"},
-		{"runners", "runtime", "ALTER TABLE runners ADD COLUMN runtime TEXT NOT NULL DEFAULT '{}'"},
-		{"runs", "runner_id", "ALTER TABLE runs ADD COLUMN runner_id TEXT NOT NULL DEFAULT ''"},
 		{"runs", "commit_msg", "ALTER TABLE runs ADD COLUMN commit_msg TEXT NOT NULL DEFAULT ''"},
 		{"runs", "output", "ALTER TABLE runs ADD COLUMN output TEXT NOT NULL DEFAULT ''"},
 		{"runs", "output_text", "ALTER TABLE runs ADD COLUMN output_text TEXT NOT NULL DEFAULT ''"},
@@ -872,8 +792,8 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_instances_project_name ON instances(project, name, id)`); err != nil {
-		return fmt.Errorf("migrate instance project index: %w", err)
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_agents_project_name ON agents(project, name, id)`); err != nil {
+		return fmt.Errorf("migrate agent project index: %w", err)
 	}
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_assignments_stuck ON assignments(stuck, stuck_at)`); err != nil {
 		return fmt.Errorf("migrate stuck assignment index: %w", err)
@@ -924,9 +844,9 @@ func wrap(err error, what string) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// ---- Instances ----
+// ---- Agents ----
 
-const instanceCols = `id, name, token_hash, version, state, last_commit, last_seen, hostname, platform, project, region, tags, execution_mode, inventory_host, autoheal, poll_interval, host_info, created_at`
+const agentCols = `id, name, token_hash, version, state, last_commit, last_seen, hostname, platform, project, region, tags, autoheal, poll_interval, host_info, created_at`
 
 func decodeTags(raw string) []string {
 	tags := []string{}
@@ -953,9 +873,9 @@ func encodeTags(tags []string) string {
 	return string(b)
 }
 
-func scanInstance(row interface{ Scan(...any) error }) (model.Instance, error) {
+func scanAgent(row interface{ Scan(...any) error }) (model.Agent, error) {
 	var (
-		inst              model.Instance
+		inst              model.Agent
 		lastSeen, created string
 		tags              string
 		hostInfo          string
@@ -963,7 +883,7 @@ func scanInstance(row interface{ Scan(...any) error }) (model.Instance, error) {
 	)
 	err := row.Scan(&inst.ID, &inst.Name, &inst.TokenHash, &inst.Version, &inst.State,
 		&inst.LastCommit, &lastSeen, &inst.Hostname, &inst.Platform, &inst.Project, &inst.Region, &tags,
-		&inst.ExecutionMode, &inst.InventoryHost, &autoheal, &inst.PollInterval, &hostInfo, &created)
+		&autoheal, &inst.PollInterval, &hostInfo, &created)
 	if err != nil {
 		return inst, err
 	}
@@ -981,95 +901,95 @@ func queryTerms(raw string) []string {
 	return strings.Fields(strings.ToLower(strings.TrimSpace(raw)))
 }
 
-func (s *sqlstore) ListInstances(ctx context.Context, limit, offset int) ([]model.Instance, error) {
-	q := `SELECT ` + instanceCols + ` FROM instances ORDER BY name LIMIT ? OFFSET ?`
+func (s *sqlstore) ListAgents(ctx context.Context, limit, offset int) ([]model.Agent, error) {
+	q := `SELECT ` + agentCols + ` FROM agents ORDER BY name LIMIT ? OFFSET ?`
 	if limit <= 0 {
 		limit = 100
 	}
 	rows, err := s.query(ctx, q, limit, offset)
 	if err != nil {
-		return nil, wrap(err, "list instances")
+		return nil, wrap(err, "list agents")
 	}
 	defer rows.Close()
-	out := []model.Instance{}
+	out := []model.Agent{}
 	for rows.Next() {
-		inst, err := scanInstance(rows)
+		inst, err := scanAgent(rows)
 		if err != nil {
-			return nil, wrap(err, "scan instance")
+			return nil, wrap(err, "scan agent")
 		}
 		out = append(out, inst)
 	}
 	return out, rows.Err()
 }
 
-func (s *sqlstore) CountInstances(ctx context.Context) (int, error) {
+func (s *sqlstore) CountAgents(ctx context.Context) (int, error) {
 	var n int
-	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM instances`).Scan(&n); err != nil {
-		return 0, wrap(err, "count instances")
+	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM agents`).Scan(&n); err != nil {
+		return 0, wrap(err, "count agents")
 	}
 	return n, nil
 }
 
-func instanceOnlineExpr(s *sqlstore, now time.Time) (string, []any) {
+func agentOnlineExpr(s *sqlstore, now time.Time) (string, []any) {
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	if s.driver == "pgx" {
-		return `(instances.last_seen <> '' AND EXTRACT(EPOCH FROM (?::timestamptz - instances.last_seen::timestamptz)) <= CASE WHEN instances.poll_interval <= 0 THEN 420 WHEN instances.poll_interval*3 < 30 THEN 30 WHEN instances.poll_interval*3 > 900 THEN 900 ELSE instances.poll_interval*3 END)`, []any{tm(now)}
+		return `(agents.last_seen <> '' AND EXTRACT(EPOCH FROM (?::timestamptz - agents.last_seen::timestamptz)) <= CASE WHEN agents.poll_interval <= 0 THEN 420 WHEN agents.poll_interval*3 < 30 THEN 30 WHEN agents.poll_interval*3 > 900 THEN 900 ELSE agents.poll_interval*3 END)`, []any{tm(now)}
 	}
-	return `(instances.last_seen <> '' AND (julianday(?) - julianday(instances.last_seen))*86400.0 <= CASE WHEN instances.poll_interval <= 0 THEN 420 WHEN instances.poll_interval*3 < 30 THEN 30 WHEN instances.poll_interval*3 > 900 THEN 900 ELSE instances.poll_interval*3 END)`, []any{tm(now)}
+	return `(agents.last_seen <> '' AND (julianday(?) - julianday(agents.last_seen))*86400.0 <= CASE WHEN agents.poll_interval <= 0 THEN 420 WHEN agents.poll_interval*3 < 30 THEN 30 WHEN agents.poll_interval*3 > 900 THEN 900 ELSE agents.poll_interval*3 END)`, []any{tm(now)}
 }
 
-func instanceWhere(s *sqlstore, f model.InstanceListFilter) (string, []any) {
+func agentWhere(s *sqlstore, f model.AgentListFilter) (string, []any) {
 	where := []string{}
 	args := []any{}
 	if !f.AllProjects {
 		if len(f.Projects) == 0 {
 			return "1=0", nil
 		}
-		where = append(where, "instances.project IN ("+placeholders(len(f.Projects))+")")
+		where = append(where, "agents.project IN ("+placeholders(len(f.Projects))+")")
 		args = append(args, anyArgs(f.Projects)...)
 	}
 	if f.HasProject {
-		where = append(where, "instances.project=?")
+		where = append(where, "agents.project=?")
 		args = append(args, f.Project)
 	}
 	for _, term := range queryTerms(f.Query) {
 		like := "%" + term + "%"
-		where = append(where, `(lower(instances.name) LIKE ? OR lower(instances.id) LIKE ? OR lower(instances.project) LIKE ? OR lower(instances.region) LIKE ? OR lower(instances.hostname) LIKE ? OR lower(instances.tags) LIKE ? OR EXISTS (SELECT 1 FROM assignments sa JOIN applications sap ON sap.id=sa.app_id WHERE sa.instance_id=instances.id AND lower(sap.name) LIKE ?))`)
+		where = append(where, `(lower(agents.name) LIKE ? OR lower(agents.id) LIKE ? OR lower(agents.project) LIKE ? OR lower(agents.region) LIKE ? OR lower(agents.hostname) LIKE ? OR lower(agents.tags) LIKE ? OR EXISTS (SELECT 1 FROM assignments sa JOIN applications sap ON sap.id=sa.app_id WHERE sa.agent_id=agents.id AND lower(sap.name) LIKE ?))`)
 		args = append(args, like, like, like, like, like, like, like)
 	}
 	if f.Tag != "" {
 		if s.driver == "pgx" {
-			where = append(where, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(instances.tags::jsonb) AS tag(value) WHERE lower(tag.value)=lower(?))`)
+			where = append(where, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(agents.tags::jsonb) AS tag(value) WHERE lower(tag.value)=lower(?))`)
 		} else {
-			where = append(where, `EXISTS (SELECT 1 FROM json_each(instances.tags) AS tag WHERE lower(tag.value)=lower(?))`)
+			where = append(where, `EXISTS (SELECT 1 FROM json_each(agents.tags) AS tag WHERE lower(tag.value)=lower(?))`)
 		}
 		args = append(args, f.Tag)
 	}
 	if f.AppID > 0 {
-		where = append(where, `EXISTS (SELECT 1 FROM assignments af WHERE af.instance_id=instances.id AND af.app_id=?)`)
+		where = append(where, `EXISTS (SELECT 1 FROM assignments af WHERE af.agent_id=agents.id AND af.app_id=?)`)
 		args = append(args, f.AppID)
 	}
 	if len(f.AppIDs) > 0 {
-		where = append(where, `EXISTS (SELECT 1 FROM assignments af WHERE af.instance_id=instances.id AND af.app_id IN (`+placeholders(len(f.AppIDs))+`))`)
+		where = append(where, `EXISTS (SELECT 1 FROM assignments af WHERE af.agent_id=agents.id AND af.app_id IN (`+placeholders(len(f.AppIDs))+`))`)
 		args = append(args, int64Args(f.AppIDs)...)
 	}
 	if f.NotAppID > 0 {
-		where = append(where, `NOT EXISTS (SELECT 1 FROM assignments an WHERE an.instance_id=instances.id AND an.app_id=?)`)
+		where = append(where, `NOT EXISTS (SELECT 1 FROM assignments an WHERE an.agent_id=agents.id AND an.app_id=?)`)
 		args = append(args, f.NotAppID)
 	}
 	if f.RepoURL != "" {
-		where = append(where, `EXISTS (SELECT 1 FROM assignments ar JOIN applications ara ON ara.id=ar.app_id WHERE ar.instance_id=instances.id AND ara.repo_url=?)`)
+		where = append(where, `EXISTS (SELECT 1 FROM assignments ar JOIN applications ara ON ara.id=ar.app_id WHERE ar.agent_id=agents.id AND ara.repo_url=?)`)
 		args = append(args, f.RepoURL)
 	}
 	if f.UnassignedOnly {
-		where = append(where, `NOT EXISTS (SELECT 1 FROM assignments au WHERE au.instance_id=instances.id)`)
+		where = append(where, `NOT EXISTS (SELECT 1 FROM assignments au WHERE au.agent_id=agents.id)`)
 	}
 	if f.StuckOnly {
-		where = append(where, `EXISTS (SELECT 1 FROM assignments ast WHERE ast.instance_id=instances.id AND ast.stuck=1)`)
+		where = append(where, `EXISTS (SELECT 1 FROM assignments ast WHERE ast.agent_id=agents.id AND ast.stuck=1)`)
 	}
-	online, onlineArgs := instanceOnlineExpr(s, f.Now)
+	online, onlineArgs := agentOnlineExpr(s, f.Now)
 	if f.OnlineOnly {
 		where = append(where, online)
 		args = append(args, onlineArgs...)
@@ -1080,14 +1000,14 @@ func instanceWhere(s *sqlstore, f model.InstanceListFilter) (string, []any) {
 		args = append(args, onlineArgs...)
 	case "", "all":
 	case model.StateUnknown:
-		where = append(where, `(instances.state=? OR EXISTS (SELECT 1 FROM assignments ua WHERE ua.instance_id=instances.id AND NOT EXISTS (SELECT 1 FROM runs ur WHERE ur.instance_id=ua.instance_id AND ur.app_id=ua.app_id AND ur.mode='check')))`)
+		where = append(where, `(agents.state=? OR EXISTS (SELECT 1 FROM assignments ua WHERE ua.agent_id=agents.id AND NOT EXISTS (SELECT 1 FROM runs ur WHERE ur.agent_id=ua.agent_id AND ur.app_id=ua.app_id AND ur.mode='check')))`)
 		args = append(args, model.StateUnknown)
 	case model.StateOK, model.StateDrift, model.StateError:
 		status := f.State
 		if status == model.StateError {
 			status = model.RunFailed
 		}
-		where = append(where, `(instances.state=? OR EXISTS (SELECT 1 FROM runs sr WHERE sr.instance_id=instances.id AND sr.mode='check' AND sr.status=? AND sr.id=(SELECT MAX(sr2.id) FROM runs sr2 WHERE sr2.instance_id=sr.instance_id AND sr2.app_id=sr.app_id AND sr2.mode='check')))`)
+		where = append(where, `(agents.state=? OR EXISTS (SELECT 1 FROM runs sr WHERE sr.agent_id=agents.id AND sr.mode='check' AND sr.status=? AND sr.id=(SELECT MAX(sr2.id) FROM runs sr2 WHERE sr2.agent_id=sr.agent_id AND sr2.app_id=sr.app_id AND sr2.mode='check')))`)
 		args = append(args, f.State, status)
 	}
 	if len(where) == 0 {
@@ -1096,8 +1016,8 @@ func instanceWhere(s *sqlstore, f model.InstanceListFilter) (string, []any) {
 	return strings.Join(where, " AND "), args
 }
 
-func (s *sqlstore) ListInstancesFiltered(ctx context.Context, f model.InstanceListFilter) ([]model.Instance, error) {
-	where, args := instanceWhere(s, f)
+func (s *sqlstore) ListAgentsFiltered(ctx context.Context, f model.AgentListFilter) ([]model.Agent, error) {
+	where, args := agentWhere(s, f)
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 20
@@ -1106,45 +1026,45 @@ func (s *sqlstore) ListInstancesFiltered(ctx context.Context, f model.InstanceLi
 	if f.RecentFirst {
 		order = ` ORDER BY last_seen DESC, name, id`
 	}
-	q := `SELECT ` + instanceCols + ` FROM instances WHERE ` + where + order + ` LIMIT ? OFFSET ?`
+	q := `SELECT ` + agentCols + ` FROM agents WHERE ` + where + order + ` LIMIT ? OFFSET ?`
 	args = append(args, limit, f.Offset)
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {
-		return nil, wrap(err, "list filtered instances")
+		return nil, wrap(err, "list filtered agents")
 	}
 	defer rows.Close()
-	out := []model.Instance{}
+	out := []model.Agent{}
 	for rows.Next() {
-		inst, err := scanInstance(rows)
+		inst, err := scanAgent(rows)
 		if err != nil {
-			return nil, wrap(err, "scan instance")
+			return nil, wrap(err, "scan agent")
 		}
 		out = append(out, inst)
 	}
 	return out, rows.Err()
 }
 
-func (s *sqlstore) CountInstancesFiltered(ctx context.Context, f model.InstanceListFilter) (int, error) {
-	where, args := instanceWhere(s, f)
+func (s *sqlstore) CountAgentsFiltered(ctx context.Context, f model.AgentListFilter) (int, error) {
+	where, args := agentWhere(s, f)
 	var n int
-	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM instances WHERE `+where, args...).Scan(&n); err != nil {
-		return 0, wrap(err, "count filtered instances")
+	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM agents WHERE `+where, args...).Scan(&n); err != nil {
+		return 0, wrap(err, "count filtered agents")
 	}
 	return n, nil
 }
 
-func (s *sqlstore) InstanceFacets(ctx context.Context, all bool, projects []string) (model.InstanceFacets, error) {
-	out := model.InstanceFacets{Projects: []string{}, Tags: []string{}, Apps: []model.AppRef{}}
-	where, args := instanceWhere(s, model.InstanceListFilter{AllProjects: all, Projects: projects})
-	rows, err := s.query(ctx, `SELECT DISTINCT project FROM instances WHERE `+where+` ORDER BY project`, args...)
+func (s *sqlstore) AgentFacets(ctx context.Context, all bool, projects []string) (model.AgentFacets, error) {
+	out := model.AgentFacets{Projects: []string{}, Tags: []string{}, Apps: []model.AppRef{}}
+	where, args := agentWhere(s, model.AgentListFilter{AllProjects: all, Projects: projects})
+	rows, err := s.query(ctx, `SELECT DISTINCT project FROM agents WHERE `+where+` ORDER BY project`, args...)
 	if err != nil {
-		return out, wrap(err, "list instance projects")
+		return out, wrap(err, "list agent projects")
 	}
 	for rows.Next() {
 		var p string
 		if err := rows.Scan(&p); err != nil {
 			rows.Close()
-			return out, wrap(err, "scan instance project")
+			return out, wrap(err, "scan agent project")
 		}
 		out.Projects = append(out.Projects, p)
 	}
@@ -1154,19 +1074,19 @@ func (s *sqlstore) InstanceFacets(ctx context.Context, all bool, projects []stri
 	}
 	rows.Close()
 
-	tagQ := `SELECT DISTINCT tag.value FROM instances, json_each(instances.tags) AS tag WHERE ` + where + ` ORDER BY tag.value`
+	tagQ := `SELECT DISTINCT tag.value FROM agents, json_each(agents.tags) AS tag WHERE ` + where + ` ORDER BY tag.value`
 	if s.driver == "pgx" {
-		tagQ = `SELECT DISTINCT tag.value FROM instances CROSS JOIN LATERAL jsonb_array_elements_text(instances.tags::jsonb) AS tag(value) WHERE ` + where + ` ORDER BY tag.value`
+		tagQ = `SELECT DISTINCT tag.value FROM agents CROSS JOIN LATERAL jsonb_array_elements_text(agents.tags::jsonb) AS tag(value) WHERE ` + where + ` ORDER BY tag.value`
 	}
 	rows, err = s.query(ctx, tagQ, args...)
 	if err != nil {
-		return out, wrap(err, "list instance tags")
+		return out, wrap(err, "list agent tags")
 	}
 	for rows.Next() {
 		var tag string
 		if err := rows.Scan(&tag); err != nil {
 			rows.Close()
-			return out, wrap(err, "scan instance tag")
+			return out, wrap(err, "scan agent tag")
 		}
 		out.Tags = append(out.Tags, tag)
 	}
@@ -1176,30 +1096,30 @@ func (s *sqlstore) InstanceFacets(ctx context.Context, all bool, projects []stri
 	}
 	rows.Close()
 
-	appQ := `SELECT DISTINCT ap.id, ap.name FROM assignments a JOIN applications ap ON ap.id=a.app_id JOIN instances ON instances.id=a.instance_id WHERE ` + where + ` ORDER BY ap.name, ap.id`
+	appQ := `SELECT DISTINCT ap.id, ap.name FROM assignments a JOIN applications ap ON ap.id=a.app_id JOIN agents ON agents.id=a.agent_id WHERE ` + where + ` ORDER BY ap.name, ap.id`
 	rows, err = s.query(ctx, appQ, args...)
 	if err != nil {
-		return out, wrap(err, "list instance apps")
+		return out, wrap(err, "list agent apps")
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var app model.AppRef
 		if err := rows.Scan(&app.ID, &app.Name); err != nil {
-			return out, wrap(err, "scan instance app")
+			return out, wrap(err, "scan agent app")
 		}
 		out.Apps = append(out.Apps, app)
 	}
 	return out, rows.Err()
 }
 
-func (s *sqlstore) InstanceListStats(ctx context.Context, f model.InstanceListFilter) (model.InstanceListStats, error) {
-	out := model.InstanceListStats{}
-	where, whereArgs := instanceWhere(s, f)
-	online, onlineArgs := instanceOnlineExpr(s, f.Now)
-	q := `SELECT COUNT(*), COALESCE(SUM(CASE WHEN ` + online + ` THEN 1 ELSE 0 END),0) FROM instances WHERE ` + where
+func (s *sqlstore) AgentListStats(ctx context.Context, f model.AgentListFilter) (model.AgentListStats, error) {
+	out := model.AgentListStats{}
+	where, whereArgs := agentWhere(s, f)
+	online, onlineArgs := agentOnlineExpr(s, f.Now)
+	q := `SELECT COUNT(*), COALESCE(SUM(CASE WHEN ` + online + ` THEN 1 ELSE 0 END),0) FROM agents WHERE ` + where
 	args := append(onlineArgs, whereArgs...)
 	if err := s.queryRow(ctx, q, args...).Scan(&out.Total, &out.Online); err != nil {
-		return out, wrap(err, "instance stats")
+		return out, wrap(err, "agent stats")
 	}
 	out.Offline = out.Total - out.Online
 
@@ -1209,8 +1129,8 @@ func (s *sqlstore) InstanceListStats(ctx context.Context, f model.InstanceListFi
 		appWhere += " AND a.app_id=?"
 		appArgs = append(appArgs, f.AppID)
 	}
-	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM assignments a JOIN instances ON instances.id=a.instance_id WHERE `+appWhere, appArgs...).Scan(&out.Apps); err != nil {
-		return out, wrap(err, "instance app stats")
+	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM assignments a JOIN agents ON agents.id=a.agent_id WHERE `+appWhere, appArgs...).Scan(&out.Apps); err != nil {
+		return out, wrap(err, "agent app stats")
 	}
 	runWhere := appWhere
 	runArgs := append([]any{}, appArgs...)
@@ -1225,9 +1145,9 @@ func (s *sqlstore) InstanceListStats(ctx context.Context, f model.InstanceListFi
 		runWhere += " AND r.status=?"
 		runArgs = append(runArgs, status)
 	}
-	rows, err := s.query(ctx, `SELECT r.status, COUNT(*) FROM assignments a JOIN instances ON instances.id=a.instance_id JOIN runs r ON r.instance_id=a.instance_id AND r.app_id=a.app_id AND r.mode='check' AND r.id=(SELECT MAX(r2.id) FROM runs r2 WHERE r2.instance_id=r.instance_id AND r2.app_id=r.app_id AND r2.mode='check') WHERE `+runWhere+` GROUP BY r.status`, runArgs...)
+	rows, err := s.query(ctx, `SELECT r.status, COUNT(*) FROM assignments a JOIN agents ON agents.id=a.agent_id JOIN runs r ON r.agent_id=a.agent_id AND r.app_id=a.app_id AND r.mode='check' AND r.id=(SELECT MAX(r2.id) FROM runs r2 WHERE r2.agent_id=r.agent_id AND r2.app_id=r.app_id AND r2.mode='check') WHERE `+runWhere+` GROUP BY r.status`, runArgs...)
 	if err != nil {
-		return out, wrap(err, "instance run stats")
+		return out, wrap(err, "agent run stats")
 	}
 	defer rows.Close()
 	seen := 0
@@ -1260,25 +1180,25 @@ func (s *sqlstore) InstanceListStats(ctx context.Context, f model.InstanceListFi
 	return out, nil
 }
 
-// InstanceOverviewStats aggregates fleet health in a bounded number of
-// queries so the dashboard does not page through every instance.
-func (s *sqlstore) InstanceOverviewStats(ctx context.Context, all bool, projects []string, now time.Time) (model.OverviewStats, error) {
+// AgentOverviewStats aggregates fleet health in a bounded number of
+// queries so the dashboard does not page through every agent.
+func (s *sqlstore) AgentOverviewStats(ctx context.Context, all bool, projects []string, now time.Time) (model.OverviewStats, error) {
 	out := model.OverviewStats{Versions: []model.VersionCount{}}
-	base := model.InstanceListFilter{AllProjects: all, Projects: projects, Now: now}
-	stats, err := s.InstanceListStats(ctx, base)
+	base := model.AgentListFilter{AllProjects: all, Projects: projects, Now: now}
+	stats, err := s.AgentListStats(ctx, base)
 	if err != nil {
 		return out, err
 	}
-	out.InstanceListStats = stats
+	out.AgentListStats = stats
 
-	where, whereArgs := instanceWhere(s, base)
-	online, onlineArgs := instanceOnlineExpr(s, now)
+	where, whereArgs := agentWhere(s, base)
+	online, onlineArgs := agentOnlineExpr(s, now)
 	hostQ := `SELECT CASE
 		WHEN NOT (` + online + `) THEN 'offline'
-		WHEN EXISTS (SELECT 1 FROM assignments ha JOIN runs hr ON hr.instance_id=ha.instance_id AND hr.app_id=ha.app_id AND hr.mode='check' AND hr.status='failed' WHERE ha.instance_id=instances.id AND hr.id=(SELECT MAX(hr2.id) FROM runs hr2 WHERE hr2.instance_id=hr.instance_id AND hr2.app_id=hr.app_id AND hr2.mode='check')) THEN 'error'
-		WHEN EXISTS (SELECT 1 FROM assignments ha JOIN runs hr ON hr.instance_id=ha.instance_id AND hr.app_id=ha.app_id AND hr.mode='check' AND hr.status='drift' WHERE ha.instance_id=instances.id AND hr.id=(SELECT MAX(hr2.id) FROM runs hr2 WHERE hr2.instance_id=hr.instance_id AND hr2.app_id=hr.app_id AND hr2.mode='check')) THEN 'drift'
-		WHEN EXISTS (SELECT 1 FROM assignments ha JOIN runs hr ON hr.instance_id=ha.instance_id AND hr.app_id=ha.app_id AND hr.mode='check' AND hr.status='ok' WHERE ha.instance_id=instances.id AND hr.id=(SELECT MAX(hr2.id) FROM runs hr2 WHERE hr2.instance_id=hr.instance_id AND hr2.app_id=hr.app_id AND hr2.mode='check')) THEN 'ok'
-		ELSE 'unknown' END AS hs, COUNT(*) FROM instances WHERE ` + where + ` GROUP BY hs`
+		WHEN EXISTS (SELECT 1 FROM assignments ha JOIN runs hr ON hr.agent_id=ha.agent_id AND hr.app_id=ha.app_id AND hr.mode='check' AND hr.status='failed' WHERE ha.agent_id=agents.id AND hr.id=(SELECT MAX(hr2.id) FROM runs hr2 WHERE hr2.agent_id=hr.agent_id AND hr2.app_id=hr.app_id AND hr2.mode='check')) THEN 'error'
+		WHEN EXISTS (SELECT 1 FROM assignments ha JOIN runs hr ON hr.agent_id=ha.agent_id AND hr.app_id=ha.app_id AND hr.mode='check' AND hr.status='drift' WHERE ha.agent_id=agents.id AND hr.id=(SELECT MAX(hr2.id) FROM runs hr2 WHERE hr2.agent_id=hr.agent_id AND hr2.app_id=hr.app_id AND hr2.mode='check')) THEN 'drift'
+		WHEN EXISTS (SELECT 1 FROM assignments ha JOIN runs hr ON hr.agent_id=ha.agent_id AND hr.app_id=ha.app_id AND hr.mode='check' AND hr.status='ok' WHERE ha.agent_id=agents.id AND hr.id=(SELECT MAX(hr2.id) FROM runs hr2 WHERE hr2.agent_id=hr.agent_id AND hr2.app_id=hr.app_id AND hr2.mode='check')) THEN 'ok'
+		ELSE 'unknown' END AS hs, COUNT(*) FROM agents WHERE ` + where + ` GROUP BY hs`
 	args := append(onlineArgs, whereArgs...)
 	rows, err := s.query(ctx, hostQ, args...)
 	if err != nil {
@@ -1310,7 +1230,7 @@ func (s *sqlstore) InstanceOverviewStats(ctx context.Context, all bool, projects
 	}
 	rows.Close()
 
-	vq := `SELECT COALESCE(NULLIF(version,''),'unknown') AS ver, COUNT(*) FROM instances WHERE ` + where + ` GROUP BY ver ORDER BY COUNT(*) DESC, ver`
+	vq := `SELECT COALESCE(NULLIF(version,''),'unknown') AS ver, COUNT(*) FROM agents WHERE ` + where + ` GROUP BY ver ORDER BY COUNT(*) DESC, ver`
 	rows, err = s.query(ctx, vq, whereArgs...)
 	if err != nil {
 		return out, wrap(err, "overview versions")
@@ -1327,7 +1247,7 @@ func (s *sqlstore) InstanceOverviewStats(ctx context.Context, all bool, projects
 }
 
 // ApplicationAssignmentStats aggregates assignment health per application so
-// the applications page does not have to walk every instance.
+// the applications page does not have to walk every agent.
 func (s *sqlstore) ApplicationAssignmentStats(ctx context.Context, all bool, projects []string) ([]model.ApplicationStats, error) {
 	out := []model.ApplicationStats{}
 	where := "1=1"
@@ -1340,21 +1260,21 @@ func (s *sqlstore) ApplicationAssignmentStats(ctx context.Context, all bool, pro
 		args = append(args, anyArgs(projects)...)
 	}
 	q := `SELECT ap.id,
-		COUNT(a.instance_id),
+		COUNT(a.agent_id),
 		COALESCE(SUM(CASE WHEN r.status='ok' THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN a.instance_id IS NOT NULL AND (r.status IS NULL OR r.status NOT IN ('ok','drift','failed')) THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN a.agent_id IS NOT NULL AND (r.status IS NULL OR r.status NOT IN ('ok','drift','failed')) THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='drift' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN r.status='failed' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN a.stuck=1 THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN a.instance_id IS NOT NULL AND i.autoheal<>0 AND ap.autoheal<>0 AND (a.autoheal IS NULL OR a.autoheal<>0) THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN a.agent_id IS NOT NULL AND i.autoheal<>0 AND ap.autoheal<>0 AND (a.autoheal IS NULL OR a.autoheal<>0) THEN 1 ELSE 0 END),0),
 		COALESCE(MAX(lr.commit_after),''),
 		COALESCE(MAX(lr.commit_msg),''),
 		COALESCE(MAX(lr.finished_at),''),
 		COALESCE(MAX(COALESCE(NULLIF(a.last_check_at,''), r.finished_at, '')),'')
 		FROM applications ap
 		LEFT JOIN assignments a ON a.app_id=ap.id
-		LEFT JOIN instances i ON i.id=a.instance_id
-		LEFT JOIN runs r ON r.id=(SELECT MAX(r2.id) FROM runs r2 WHERE r2.instance_id=a.instance_id AND r2.app_id=a.app_id AND r2.mode='check')
+		LEFT JOIN agents i ON i.id=a.agent_id
+		LEFT JOIN runs r ON r.id=(SELECT MAX(r2.id) FROM runs r2 WHERE r2.agent_id=a.agent_id AND r2.app_id=a.app_id AND r2.mode='check')
 		LEFT JOIN runs lr ON lr.id=(SELECT MAX(lr2.id) FROM runs lr2 WHERE lr2.app_id=ap.id AND lr2.mode='check' AND lr2.commit_after<>'')
 		WHERE ` + where + `
 		GROUP BY ap.id`
@@ -1366,7 +1286,7 @@ func (s *sqlstore) ApplicationAssignmentStats(ctx context.Context, all bool, pro
 	for rows.Next() {
 		var st model.ApplicationStats
 		var revisionAt, lastAt string
-		if err := rows.Scan(&st.ID, &st.Instances, &st.Synced, &st.Unknown, &st.Drift, &st.Error, &st.Stuck, &st.AutoHeal, &st.Revision, &st.RevisionMsg, &revisionAt, &lastAt); err != nil {
+		if err := rows.Scan(&st.ID, &st.Agents, &st.Synced, &st.Unknown, &st.Drift, &st.Error, &st.Stuck, &st.AutoHeal, &st.Revision, &st.RevisionMsg, &revisionAt, &lastAt); err != nil {
 			return nil, wrap(err, "scan application assignment stats")
 		}
 		st.RevisionAt = parseTime(revisionAt)
@@ -1378,9 +1298,9 @@ func (s *sqlstore) ApplicationAssignmentStats(ctx context.Context, all bool, pro
 
 func driftAssignmentFrom() string {
 	return ` FROM assignments a
-		JOIN instances i ON i.id=a.instance_id
+		JOIN agents i ON i.id=a.agent_id
 		JOIN applications ap ON ap.id=a.app_id
-		LEFT JOIN runs r ON r.id=(SELECT MAX(r2.id) FROM runs r2 WHERE r2.instance_id=a.instance_id AND r2.app_id=a.app_id AND r2.mode='check')`
+		LEFT JOIN runs r ON r.id=(SELECT MAX(r2.id) FROM runs r2 WHERE r2.agent_id=a.agent_id AND r2.app_id=a.app_id AND r2.mode='check')`
 }
 
 func driftAssignmentWhere(f model.AssignmentFilter) (string, []any) {
@@ -1415,7 +1335,7 @@ func (s *sqlstore) ListDriftAssignments(ctx context.Context, f model.AssignmentF
 	if limit <= 0 {
 		limit = 50
 	}
-	q := `SELECT a.instance_id, a.app_id, CASE WHEN a.stuck=1 THEN a.stuck_at ELSE COALESCE(r.finished_at,'') END AS at` + driftAssignmentFrom() + ` WHERE ` + where + ` ORDER BY at DESC, i.name, a.app_id LIMIT ? OFFSET ?`
+	q := `SELECT a.agent_id, a.app_id, CASE WHEN a.stuck=1 THEN a.stuck_at ELSE COALESCE(r.finished_at,'') END AS at` + driftAssignmentFrom() + ` WHERE ` + where + ` ORDER BY at DESC, i.name, a.app_id LIMIT ? OFFSET ?`
 	args = append(args, limit, f.Offset)
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {
@@ -1426,7 +1346,7 @@ func (s *sqlstore) ListDriftAssignments(ctx context.Context, f model.AssignmentF
 	for rows.Next() {
 		var row model.AssignmentKey
 		var at string
-		if err := rows.Scan(&row.InstanceID, &row.AppID, &at); err != nil {
+		if err := rows.Scan(&row.AgentID, &row.AppID, &at); err != nil {
 			return nil, wrap(err, "scan drift assignment")
 		}
 		row.At = parseTime(at)
@@ -1447,9 +1367,9 @@ func (s *sqlstore) CountDriftAssignments(ctx context.Context, f model.Assignment
 func (s *sqlstore) DriftAssignmentStats(ctx context.Context, f model.AssignmentFilter) (model.AssignmentStats, error) {
 	out := model.AssignmentStats{}
 	where, args := driftAssignmentWhere(f)
-	q := `SELECT COUNT(*), COUNT(DISTINCT a.instance_id), COUNT(DISTINCT a.app_id),
+	q := `SELECT COUNT(*), COUNT(DISTINCT a.agent_id), COUNT(DISTINCT a.app_id),
 		COALESCE(SUM(CASE WHEN i.autoheal<>0 AND ap.autoheal<>0 AND (a.autoheal IS NULL OR a.autoheal<>0) THEN 1 ELSE 0 END),0)` + driftAssignmentFrom() + ` WHERE ` + where
-	if err := s.queryRow(ctx, q, args...).Scan(&out.Total, &out.Instances, &out.Apps, &out.AutoHeal); err != nil {
+	if err := s.queryRow(ctx, q, args...).Scan(&out.Total, &out.Agents, &out.Apps, &out.AutoHeal); err != nil {
 		return out, wrap(err, "drift assignment stats")
 	}
 	return out, nil
@@ -1490,78 +1410,75 @@ func (s *sqlstore) DriftAssignmentFacets(ctx context.Context, all bool, projects
 	return out, rows.Err()
 }
 
-func (s *sqlstore) InstancesByIDs(ctx context.Context, ids []string) ([]model.Instance, error) {
-	out := []model.Instance{}
+func (s *sqlstore) AgentsByIDs(ctx context.Context, ids []string) ([]model.Agent, error) {
+	out := []model.Agent{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	q := `SELECT ` + instanceCols + ` FROM instances WHERE id IN (` + placeholders(len(ids)) + `)`
+	q := `SELECT ` + agentCols + ` FROM agents WHERE id IN (` + placeholders(len(ids)) + `)`
 	rows, err := s.query(ctx, q, anyArgs(ids)...)
 	if err != nil {
-		return nil, wrap(err, "instances by ids")
+		return nil, wrap(err, "agents by ids")
 	}
 	defer rows.Close()
 	for rows.Next() {
-		inst, err := scanInstance(rows)
+		inst, err := scanAgent(rows)
 		if err != nil {
-			return nil, wrap(err, "scan instance by id")
+			return nil, wrap(err, "scan agent by id")
 		}
 		out = append(out, inst)
 	}
 	return out, rows.Err()
 }
 
-func (s *sqlstore) GetInstance(ctx context.Context, id string) (model.Instance, error) {
-	row := s.queryRow(ctx, `SELECT `+instanceCols+` FROM instances WHERE id=?`, id)
-	inst, err := scanInstance(row)
+func (s *sqlstore) GetAgent(ctx context.Context, id string) (model.Agent, error) {
+	row := s.queryRow(ctx, `SELECT `+agentCols+` FROM agents WHERE id=?`, id)
+	inst, err := scanAgent(row)
 	if err != nil {
-		return inst, wrap(err, "get instance")
+		return inst, wrap(err, "get agent")
 	}
 	return inst, nil
 }
 
-func (s *sqlstore) GetInstanceByToken(ctx context.Context, tokenHash string) (model.Instance, error) {
-	row := s.queryRow(ctx, `SELECT `+instanceCols+` FROM instances WHERE token_hash=?`, tokenHash)
-	inst, err := scanInstance(row)
+func (s *sqlstore) GetAgentByToken(ctx context.Context, tokenHash string) (model.Agent, error) {
+	row := s.queryRow(ctx, `SELECT `+agentCols+` FROM agents WHERE token_hash=?`, tokenHash)
+	inst, err := scanAgent(row)
 	if err != nil {
-		return inst, wrap(err, "get instance by token")
+		return inst, wrap(err, "get agent by token")
 	}
 	return inst, nil
 }
 
-func (s *sqlstore) CreateInstance(ctx context.Context, in model.Instance) (model.Instance, error) {
+func (s *sqlstore) CreateAgent(ctx context.Context, in model.Agent) (model.Agent, error) {
 	in.CreatedAt = nowCtx(ctx)
-	if in.ExecutionMode == "" {
-		in.ExecutionMode = model.ExecAgent
-	}
 	if in.Tags == nil {
 		in.Tags = []string{}
 	}
 	res, err := s.exec(ctx,
-		`INSERT INTO instances (id, name, token_hash, state, project, region, tags, execution_mode, inventory_host, autoheal, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		in.ID, in.Name, in.TokenHash, model.StateUnknown, in.Project, in.Region, encodeTags(in.Tags), in.ExecutionMode, in.InventoryHost, 1, tm(in.CreatedAt))
+		`INSERT INTO agents (id, name, token_hash, state, project, region, tags, autoheal, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+		in.ID, in.Name, in.TokenHash, model.StateUnknown, in.Project, in.Region, encodeTags(in.Tags), 1, tm(in.CreatedAt))
 	if err != nil {
-		return in, fmt.Errorf("create instance: %w", err)
+		return in, fmt.Errorf("create agent: %w", err)
 	}
 	_ = res
 	return in, nil
 }
 
-func (s *sqlstore) UpdateInstance(ctx context.Context, in model.Instance) error {
+func (s *sqlstore) UpdateAgent(ctx context.Context, in model.Agent) error {
 	_, err := s.exec(ctx,
-		`UPDATE instances SET name=?, version=?, state=?, last_commit=?, last_seen=?, hostname=?, platform=?, project=?, region=?, tags=?, execution_mode=?, inventory_host=?, poll_interval=? WHERE id=?`,
+		`UPDATE agents SET name=?, version=?, state=?, last_commit=?, last_seen=?, hostname=?, platform=?, project=?, region=?, tags=?, poll_interval=? WHERE id=?`,
 		in.Name, in.Version, in.State, in.LastCommit, tm(in.LastSeen), in.Hostname, in.Platform, in.Project, in.Region, encodeTags(in.Tags),
-		in.ExecutionMode, in.InventoryHost, in.PollInterval, in.ID)
+		in.PollInterval, in.ID)
 	if err != nil {
-		return fmt.Errorf("update instance: %w", err)
+		return fmt.Errorf("update agent: %w", err)
 	}
 	return nil
 }
 
-// TouchInstance updates liveness fields without rewriting state or commit
+// TouchAgent updates liveness fields without rewriting state or commit
 // metadata. pollInterval <= 0 keeps the previously reported value (older agents
 // do not send it).
-func (s *sqlstore) TouchInstance(ctx context.Context, id, version, hostname, platform string, pollInterval int64, now time.Time) error {
+func (s *sqlstore) TouchAgent(ctx context.Context, id, version, hostname, platform string, pollInterval int64, now time.Time) error {
 	sets := []string{"version=?", "hostname=?", "platform=?", "last_seen=?"}
 	args := []any{version, hostname, platform, tm(now)}
 	if pollInterval > 0 {
@@ -1569,85 +1486,80 @@ func (s *sqlstore) TouchInstance(ctx context.Context, id, version, hostname, pla
 		args = append(args, pollInterval)
 	}
 	args = append(args, id)
-	q := `UPDATE instances SET ` + strings.Join(sets, ", ") + ` WHERE id=?`
+	q := `UPDATE agents SET ` + strings.Join(sets, ", ") + ` WHERE id=?`
 	if _, err := s.exec(ctx, q, args...); err != nil {
-		return fmt.Errorf("touch instance: %w", err)
+		return fmt.Errorf("touch agent: %w", err)
 	}
 	return nil
 }
 
-// SetInstanceHostInfo stores the best-effort inventory reported by an agent.
-func (s *sqlstore) SetInstanceHostInfo(ctx context.Context, id string, info model.HostInfo) error {
+// SetAgentHostInfo stores the best-effort inventory reported by an agent.
+func (s *sqlstore) SetAgentHostInfo(ctx context.Context, id string, info model.HostInfo) error {
 	b, err := json.Marshal(info)
 	if err != nil {
 		return fmt.Errorf("marshal host info: %w", err)
 	}
-	if _, err := s.exec(ctx, `UPDATE instances SET host_info=? WHERE id=?`, string(b), id); err != nil {
-		return fmt.Errorf("set instance host info: %w", err)
+	if _, err := s.exec(ctx, `UPDATE agents SET host_info=? WHERE id=?`, string(b), id); err != nil {
+		return fmt.Errorf("set agent host info: %w", err)
 	}
 	return nil
 }
 
-// UpdateInstanceState is the narrow update used by refreshInstanceState so a
+// UpdateAgentState is the narrow update used by refreshAgentState so a
 // run report never rewrites the heartbeat timestamp.
-func (s *sqlstore) UpdateInstanceState(ctx context.Context, id, state, lastCommit string) error {
-	_, err := s.exec(ctx, `UPDATE instances SET state=?, last_commit=? WHERE id=?`, state, lastCommit, id)
+func (s *sqlstore) UpdateAgentState(ctx context.Context, id, state, lastCommit string) error {
+	_, err := s.exec(ctx, `UPDATE agents SET state=?, last_commit=? WHERE id=?`, state, lastCommit, id)
 	if err != nil {
-		return fmt.Errorf("update instance state: %w", err)
+		return fmt.Errorf("update agent state: %w", err)
 	}
 	return nil
 }
 
-// UpdateInstanceMeta updates only the editable metadata fields.
-func (s *sqlstore) UpdateInstanceMeta(ctx context.Context, id, name, project, region string, tags []string) error {
-	_, err := s.exec(ctx, `UPDATE instances SET name=?, project=?, region=?, tags=? WHERE id=?`, name, project, region, encodeTags(tags), id)
+// UpdateAgentMeta updates only the editable metadata fields.
+func (s *sqlstore) UpdateAgentMeta(ctx context.Context, id, name, project, region string, tags []string) error {
+	_, err := s.exec(ctx, `UPDATE agents SET name=?, project=?, region=?, tags=? WHERE id=?`, name, project, region, encodeTags(tags), id)
 	if err != nil {
-		return fmt.Errorf("update instance meta: %w", err)
+		return fmt.Errorf("update agent meta: %w", err)
 	}
 	return nil
 }
 
-// SetInstanceAutoHeal toggles the host-level auto-apply switch. It does not
+// SetAgentAutoHeal toggles the host-level auto-apply switch. It does not
 // touch per-assignment overrides, which still apply when the host is enabled.
-func (s *sqlstore) SetInstanceAutoHeal(ctx context.Context, id string, enabled bool) error {
+func (s *sqlstore) SetAgentAutoHeal(ctx context.Context, id string, enabled bool) error {
 	v := 0
 	if enabled {
 		v = 1
 	}
-	_, err := s.exec(ctx, `UPDATE instances SET autoheal=? WHERE id=?`, v, id)
+	_, err := s.exec(ctx, `UPDATE agents SET autoheal=? WHERE id=?`, v, id)
 	return err
 }
 
-func (s *sqlstore) DeleteInstance(ctx context.Context, id string) error {
-	_, err := s.exec(ctx, `DELETE FROM instances WHERE id=?`, id)
+func (s *sqlstore) DeleteAgent(ctx context.Context, id string) error {
+	_, err := s.exec(ctx, `DELETE FROM agents WHERE id=?`, id)
 	if err != nil {
-		return fmt.Errorf("delete instance: %w", err)
+		return fmt.Errorf("delete agent: %w", err)
 	}
 	return nil
 }
 
 // ---- Applications ----
 
-const appCols = `id, name, repo_url, branch, path, inventory_path, inventory_source, inventory_data, vars, autoheal, sync_interval, ignore_paths, project, execution_mode, runner_tags, tags, created_at`
+const appCols = `id, name, repo_url, branch, path, inventory_path, inventory_source, inventory_data, vars, autoheal, sync_interval, ignore_paths, project, tags, created_at`
 
 func scanApp(row interface{ Scan(...any) error }) (model.Application, error) {
 	var (
-		app        model.Application
-		created    string
-		runnerTags string
-		tags       string
+		app     model.Application
+		created string
+		tags    string
 	)
 	var autoheal int
-	err := row.Scan(&app.ID, &app.Name, &app.RepoURL, &app.Branch, &app.Path, &app.InventoryPath, &app.InventorySource, &app.InventoryData, &app.Vars, &autoheal, &app.SyncInterval, &app.IgnorePaths, &app.Project, &app.ExecutionMode, &runnerTags, &tags, &created)
+	err := row.Scan(&app.ID, &app.Name, &app.RepoURL, &app.Branch, &app.Path, &app.InventoryPath, &app.InventorySource, &app.InventoryData, &app.Vars, &autoheal, &app.SyncInterval, &app.IgnorePaths, &app.Project, &tags, &created)
 	if err != nil {
 		return app, err
 	}
 	app.AutoHeal = autoheal != 0
-	app.RunnerTags = decodeTags(runnerTags)
 	app.Tags = decodeTags(tags)
-	if app.ExecutionMode == "" {
-		app.ExecutionMode = model.ExecAgent
-	}
 	app.CreatedAt = parseTime(created)
 	return app, nil
 }
@@ -1719,8 +1631,8 @@ func (s *sqlstore) CreateApplication(ctx context.Context, in model.Application) 
 		autoheal = 1
 	}
 	id, err := s.insertID(ctx,
-		`INSERT INTO applications (name, repo_url, branch, path, inventory_path, inventory_source, inventory_data, vars, autoheal, sync_interval, ignore_paths, project, execution_mode, runner_tags, tags, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		in.Name, in.RepoURL, in.Branch, in.Path, in.InventoryPath, in.InventorySource, in.InventoryData, in.Vars, autoheal, in.SyncInterval, in.IgnorePaths, in.Project, in.ExecutionMode, encodeTags(in.RunnerTags), encodeTags(in.Tags), tm(in.CreatedAt))
+		`INSERT INTO applications (name, repo_url, branch, path, inventory_path, inventory_source, inventory_data, vars, autoheal, sync_interval, ignore_paths, project, tags, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		in.Name, in.RepoURL, in.Branch, in.Path, in.InventoryPath, in.InventorySource, in.InventoryData, in.Vars, autoheal, in.SyncInterval, in.IgnorePaths, in.Project, encodeTags(in.Tags), tm(in.CreatedAt))
 	if err != nil {
 		if isUniqueViolation(err) {
 			return in, ErrConflict
@@ -1737,8 +1649,8 @@ func (s *sqlstore) UpdateApplication(ctx context.Context, in model.Application) 
 		autoheal = 1
 	}
 	_, err := s.exec(ctx,
-		`UPDATE applications SET name=?, repo_url=?, branch=?, path=?, inventory_path=?, inventory_source=?, inventory_data=?, vars=?, autoheal=?, sync_interval=?, ignore_paths=?, project=?, execution_mode=?, runner_tags=?, tags=? WHERE id=?`,
-		in.Name, in.RepoURL, in.Branch, in.Path, in.InventoryPath, in.InventorySource, in.InventoryData, in.Vars, autoheal, in.SyncInterval, in.IgnorePaths, in.Project, in.ExecutionMode, encodeTags(in.RunnerTags), encodeTags(in.Tags), in.ID)
+		`UPDATE applications SET name=?, repo_url=?, branch=?, path=?, inventory_path=?, inventory_source=?, inventory_data=?, vars=?, autoheal=?, sync_interval=?, ignore_paths=?, project=?, tags=? WHERE id=?`,
+		in.Name, in.RepoURL, in.Branch, in.Path, in.InventoryPath, in.InventorySource, in.InventoryData, in.Vars, autoheal, in.SyncInterval, in.IgnorePaths, in.Project, encodeTags(in.Tags), in.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrConflict
@@ -1973,11 +1885,11 @@ func (s *sqlstore) BackfillRepositoryRegistry(ctx context.Context) error {
 
 // ---- Assignments ----
 
-const assignmentCols = `instance_id, app_id, autoheal, last_check_at, consecutive_drift, stuck, stuck_at, target_revision, created_at`
+const assignmentCols = `agent_id, app_id, autoheal, last_check_at, consecutive_drift, stuck, stuck_at, target_revision, created_at`
 
-func (s *sqlstore) ListAssignments(ctx context.Context, instanceID string) ([]model.Assignment, error) {
+func (s *sqlstore) ListAssignments(ctx context.Context, agentID string) ([]model.Assignment, error) {
 	rows, err := s.query(ctx,
-		`SELECT `+assignmentCols+` FROM assignments WHERE instance_id=? ORDER BY app_id`, instanceID)
+		`SELECT `+assignmentCols+` FROM assignments WHERE agent_id=? ORDER BY app_id`, agentID)
 	if err != nil {
 		return nil, wrap(err, "list assignments")
 	}
@@ -1993,16 +1905,16 @@ func (s *sqlstore) ListAssignments(ctx context.Context, instanceID string) ([]mo
 	return out, rows.Err()
 }
 
-func (s *sqlstore) ListAssignmentsWithApplications(ctx context.Context, instanceIDs []string) ([]AssignmentWithApplication, error) {
-	if len(instanceIDs) == 0 {
+func (s *sqlstore) ListAssignmentsWithApplications(ctx context.Context, agentIDs []string) ([]AssignmentWithApplication, error) {
+	if len(agentIDs) == 0 {
 		return []AssignmentWithApplication{}, nil
 	}
-	q := `SELECT a.instance_id, a.app_id, a.autoheal, a.last_check_at, a.consecutive_drift, a.stuck, a.stuck_at, a.target_revision, a.created_at,
+	q := `SELECT a.agent_id, a.app_id, a.autoheal, a.last_check_at, a.consecutive_drift, a.stuck, a.stuck_at, a.target_revision, a.created_at,
 		ap.id, ap.name, ap.repo_url, ap.branch, ap.path, ap.inventory_path, ap.inventory_source, ap.inventory_data, ap.vars, ap.autoheal, ap.sync_interval, ap.ignore_paths, ap.project, ap.created_at
 		FROM assignments a JOIN applications ap ON ap.id=a.app_id
-		WHERE a.instance_id IN (` + placeholders(len(instanceIDs)) + `)
-		ORDER BY a.instance_id, ap.name, ap.id`
-	rows, err := s.query(ctx, q, anyArgs(instanceIDs)...)
+		WHERE a.agent_id IN (` + placeholders(len(agentIDs)) + `)
+		ORDER BY a.agent_id, ap.name, ap.id`
+	rows, err := s.query(ctx, q, anyArgs(agentIDs)...)
 	if err != nil {
 		return nil, wrap(err, "list assignments with apps")
 	}
@@ -2018,7 +1930,7 @@ func (s *sqlstore) ListAssignmentsWithApplications(ctx context.Context, instance
 			appAuto      int
 			appCreated   string
 		)
-		if err := rows.Scan(&a.InstanceID, &a.AppID, &autoheal, &last, &a.ConsecutiveDrift, &stuck, &sa, &a.TargetRevision, &cr,
+		if err := rows.Scan(&a.AgentID, &a.AppID, &autoheal, &last, &a.ConsecutiveDrift, &stuck, &sa, &a.TargetRevision, &cr,
 			&app.ID, &app.Name, &app.RepoURL, &app.Branch, &app.Path, &app.InventoryPath, &app.InventorySource, &app.InventoryData, &app.Vars, &appAuto, &app.SyncInterval, &app.IgnorePaths, &app.Project, &appCreated); err != nil {
 			return nil, wrap(err, "scan assignment with app")
 		}
@@ -2052,9 +1964,9 @@ func (s *sqlstore) AssignmentsForApp(ctx context.Context, appID int64) ([]model.
 	return out, rows.Err()
 }
 
-func (s *sqlstore) GetAssignment(ctx context.Context, instanceID string, appID int64) (model.Assignment, error) {
+func (s *sqlstore) GetAssignment(ctx context.Context, agentID string, appID int64) (model.Assignment, error) {
 	a, err := scanAssignment(s.queryRow(ctx,
-		`SELECT `+assignmentCols+` FROM assignments WHERE instance_id=? AND app_id=?`, instanceID, appID))
+		`SELECT `+assignmentCols+` FROM assignments WHERE agent_id=? AND app_id=?`, agentID, appID))
 	if err != nil {
 		return a, wrap(err, "get assignment")
 	}
@@ -2068,7 +1980,7 @@ func scanAssignment(row interface{ Scan(...any) error }) (model.Assignment, erro
 		stuck        int
 		last, sa, cr string
 	)
-	err := row.Scan(&a.InstanceID, &a.AppID, &autoheal, &last, &a.ConsecutiveDrift, &stuck, &sa, &a.TargetRevision, &cr)
+	err := row.Scan(&a.AgentID, &a.AppID, &autoheal, &last, &a.ConsecutiveDrift, &stuck, &sa, &a.TargetRevision, &cr)
 	if err != nil {
 		return a, err
 	}
@@ -2080,19 +1992,19 @@ func scanAssignment(row interface{ Scan(...any) error }) (model.Assignment, erro
 	return a, nil
 }
 
-func (s *sqlstore) TouchCheck(ctx context.Context, instanceID string, appID int64, at time.Time) error {
+func (s *sqlstore) TouchCheck(ctx context.Context, agentID string, appID int64, at time.Time) error {
 	_, err := s.exec(ctx,
-		`UPDATE assignments SET last_check_at=? WHERE instance_id=? AND app_id=?`, tm(at), instanceID, appID)
+		`UPDATE assignments SET last_check_at=? WHERE agent_id=? AND app_id=?`, tm(at), agentID, appID)
 	if err != nil {
 		return fmt.Errorf("touch check: %w", err)
 	}
 	return nil
 }
 
-func (s *sqlstore) Assign(ctx context.Context, instanceID string, appID int64) error {
+func (s *sqlstore) Assign(ctx context.Context, agentID string, appID int64) error {
 	_, err := s.exec(ctx,
-		`INSERT INTO assignments (instance_id, app_id, created_at) VALUES (?,?,?)`,
-		instanceID, appID, tm(nowCtx(ctx)))
+		`INSERT INTO assignments (agent_id, app_id, created_at) VALUES (?,?,?)`,
+		agentID, appID, tm(nowCtx(ctx)))
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrAlreadyBound
@@ -2109,13 +2021,13 @@ func isUniqueViolation(err error) bool {
 	return strings.Contains(s, "unique") || strings.Contains(s, "duplicate key")
 }
 
-func (s *sqlstore) SetAssignmentAutoHeal(ctx context.Context, instanceID string, appID int64, autoHeal bool) error {
+func (s *sqlstore) SetAssignmentAutoHeal(ctx context.Context, agentID string, appID int64, autoHeal bool) error {
 	v := 0
 	if autoHeal {
 		v = 1
 	}
 	res, err := s.exec(ctx,
-		`UPDATE assignments SET autoheal=? WHERE instance_id=? AND app_id=?`, v, instanceID, appID)
+		`UPDATE assignments SET autoheal=? WHERE agent_id=? AND app_id=?`, v, agentID, appID)
 	if err != nil {
 		return fmt.Errorf("set assignment autoheal: %w", err)
 	}
@@ -2125,9 +2037,9 @@ func (s *sqlstore) SetAssignmentAutoHeal(ctx context.Context, instanceID string,
 	return nil
 }
 
-func (s *sqlstore) ClearAssignmentAutoHeal(ctx context.Context, instanceID string, appID int64) error {
+func (s *sqlstore) ClearAssignmentAutoHeal(ctx context.Context, agentID string, appID int64) error {
 	_, err := s.exec(ctx,
-		`UPDATE assignments SET autoheal=NULL WHERE instance_id=? AND app_id=?`, instanceID, appID)
+		`UPDATE assignments SET autoheal=NULL WHERE agent_id=? AND app_id=?`, agentID, appID)
 	if err != nil {
 		return fmt.Errorf("clear assignment autoheal: %w", err)
 	}
@@ -2138,14 +2050,14 @@ func (s *sqlstore) ClearAssignmentAutoHeal(ctx context.Context, instanceID strin
 
 // BumpDriftStreak increments the non-convergence counter for an assignment and
 // returns its new value. Callers decide when the threshold is crossed.
-func (s *sqlstore) BumpDriftStreak(ctx context.Context, instanceID string, appID int64) (int, error) {
+func (s *sqlstore) BumpDriftStreak(ctx context.Context, agentID string, appID int64) (int, error) {
 	if _, err := s.exec(ctx,
-		`UPDATE assignments SET consecutive_drift=consecutive_drift+1 WHERE instance_id=? AND app_id=?`, instanceID, appID); err != nil {
+		`UPDATE assignments SET consecutive_drift=consecutive_drift+1 WHERE agent_id=? AND app_id=?`, agentID, appID); err != nil {
 		return 0, fmt.Errorf("bump drift streak: %w", err)
 	}
 	var n int
 	if err := s.queryRow(ctx,
-		`SELECT consecutive_drift FROM assignments WHERE instance_id=? AND app_id=?`, instanceID, appID).Scan(&n); err != nil {
+		`SELECT consecutive_drift FROM assignments WHERE agent_id=? AND app_id=?`, agentID, appID).Scan(&n); err != nil {
 		return 0, fmt.Errorf("read drift streak: %w", err)
 	}
 	return n, nil
@@ -2153,9 +2065,9 @@ func (s *sqlstore) BumpDriftStreak(ctx context.Context, instanceID string, appID
 
 // ResetHealState clears the non-convergence counter and any stuck flag, so a
 // converged (or operator-rearmed) assignment can autoheal again.
-func (s *sqlstore) ResetHealState(ctx context.Context, instanceID string, appID int64) error {
+func (s *sqlstore) ResetHealState(ctx context.Context, agentID string, appID int64) error {
 	_, err := s.exec(ctx,
-		`UPDATE assignments SET consecutive_drift=0, stuck=0, stuck_at='' WHERE instance_id=? AND app_id=?`, instanceID, appID)
+		`UPDATE assignments SET consecutive_drift=0, stuck=0, stuck_at='' WHERE agent_id=? AND app_id=?`, agentID, appID)
 	if err != nil {
 		return fmt.Errorf("reset heal state: %w", err)
 	}
@@ -2163,22 +2075,22 @@ func (s *sqlstore) ResetHealState(ctx context.Context, instanceID string, appID 
 }
 
 // SetStuck flags (or clears) an assignment as non-convergent.
-func (s *sqlstore) SetStuck(ctx context.Context, instanceID string, appID int64, stuck bool) error {
+func (s *sqlstore) SetStuck(ctx context.Context, agentID string, appID int64, stuck bool) error {
 	v, at := 0, ""
 	if stuck {
 		v, at = 1, tm(nowCtx(ctx))
 	}
 	_, err := s.exec(ctx,
-		`UPDATE assignments SET stuck=?, stuck_at=? WHERE instance_id=? AND app_id=?`, v, at, instanceID, appID)
+		`UPDATE assignments SET stuck=?, stuck_at=? WHERE agent_id=? AND app_id=?`, v, at, agentID, appID)
 	if err != nil {
 		return fmt.Errorf("set stuck: %w", err)
 	}
 	return nil
 }
 
-func (s *sqlstore) Unassign(ctx context.Context, instanceID string, appID int64) error {
+func (s *sqlstore) Unassign(ctx context.Context, agentID string, appID int64) error {
 	_, err := s.exec(ctx,
-		`DELETE FROM assignments WHERE instance_id=? AND app_id=?`, instanceID, appID)
+		`DELETE FROM assignments WHERE agent_id=? AND app_id=?`, agentID, appID)
 	if err != nil {
 		return fmt.Errorf("unassign: %w", err)
 	}
@@ -2231,19 +2143,19 @@ func (s *sqlstore) SaveAppVariables(ctx context.Context, appID int64, vars []mod
 		appID)
 }
 
-func (s *sqlstore) AssignmentVariables(ctx context.Context, instanceID string, appID int64) ([]model.Variable, error) {
+func (s *sqlstore) AssignmentVariables(ctx context.Context, agentID string, appID int64) ([]model.Variable, error) {
 	return s.listVariables(ctx,
-		`SELECT key, value, is_secret FROM assignment_variables WHERE instance_id=? AND app_id=? ORDER BY key`, instanceID, appID)
+		`SELECT key, value, is_secret FROM assignment_variables WHERE agent_id=? AND app_id=? ORDER BY key`, agentID, appID)
 }
 
-func (s *sqlstore) ListAssignmentVariablesForApps(ctx context.Context, instanceID string, appIDs []int64) (map[int64][]model.Variable, error) {
+func (s *sqlstore) ListAssignmentVariablesForApps(ctx context.Context, agentID string, appIDs []int64) (map[int64][]model.Variable, error) {
 	out := map[int64][]model.Variable{}
-	if instanceID == "" || len(appIDs) == 0 {
+	if agentID == "" || len(appIDs) == 0 {
 		return out, nil
 	}
-	args := append([]any{instanceID}, int64Args(appIDs)...)
+	args := append([]any{agentID}, int64Args(appIDs)...)
 	rows, err := s.query(ctx,
-		`SELECT app_id, key, value, is_secret FROM assignment_variables WHERE instance_id=? AND app_id IN (`+placeholders(len(appIDs))+`) ORDER BY app_id, key`,
+		`SELECT app_id, key, value, is_secret FROM assignment_variables WHERE agent_id=? AND app_id IN (`+placeholders(len(appIDs))+`) ORDER BY app_id, key`,
 		args...)
 	if err != nil {
 		return nil, wrap(err, "list assignment variables")
@@ -2269,11 +2181,11 @@ func (s *sqlstore) ListAssignmentVariablesForApps(ctx context.Context, instanceI
 	return out, rows.Err()
 }
 
-func (s *sqlstore) SaveAssignmentVariables(ctx context.Context, instanceID string, appID int64, vars []model.Variable) error {
+func (s *sqlstore) SaveAssignmentVariables(ctx context.Context, agentID string, appID int64, vars []model.Variable) error {
 	return s.replaceVariables(ctx, vars,
-		`DELETE FROM assignment_variables WHERE instance_id=? AND app_id=?`,
-		`INSERT INTO assignment_variables (instance_id, app_id, key, value, is_secret) VALUES (?,?,?,?,?)`,
-		instanceID, appID)
+		`DELETE FROM assignment_variables WHERE agent_id=? AND app_id=?`,
+		`INSERT INTO assignment_variables (agent_id, app_id, key, value, is_secret) VALUES (?,?,?,?,?)`,
+		agentID, appID)
 }
 
 func (s *sqlstore) listVariables(ctx context.Context, q string, args ...any) ([]model.Variable, error) {
@@ -2341,16 +2253,16 @@ func boolInt(b bool) int {
 // ---- Runs ----
 
 // runColsLight excludes the (potentially large) output column.
-const runColsLight = `id, instance_id, runner_id, app_id, mode, status, trigger, commit_before, commit_after, commit_msg, summary, changed_tasks, output_tail, started_at, finished_at`
+const runColsLight = `id, agent_id, app_id, mode, status, trigger, commit_before, commit_after, commit_msg, summary, changed_tasks, output_tail, started_at, finished_at`
 const runColsFull = runColsLight + `, output, output_text, output_diff, resources`
 
 // runWhere builds the shared WHERE clause for runs queries.
 func runWhere(f model.RunFilter) (string, []any) {
 	q := ` WHERE 1=1`
 	args := []any{}
-	if f.InstanceID != "" {
-		q += ` AND instance_id=?`
-		args = append(args, f.InstanceID)
+	if f.AgentID != "" {
+		q += ` AND agent_id=?`
+		args = append(args, f.AgentID)
 	}
 	if f.AppID != 0 {
 		q += ` AND app_id=?`
@@ -2394,13 +2306,13 @@ func (s *sqlstore) ListRuns(ctx context.Context, f model.RunFilter) ([]model.Run
 }
 
 // ListRunsScoped returns recent runs the caller may see. Project scoping is
-// applied through the run's instance so deleted or reassigned objects cannot
+// applied through the run's agent so deleted or reassigned objects cannot
 // leak activity across tenants.
 func (s *sqlstore) ListRunsScoped(ctx context.Context, all bool, projects, modes []string, limit int) ([]model.Run, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	where := []string{"instance_id IN (SELECT id FROM instances"}
+	where := []string{"agent_id IN (SELECT id FROM agents"}
 	args := []any{}
 	if !all {
 		if len(projects) == 0 {
@@ -2456,7 +2368,7 @@ func scanRunLight(row interface{ Scan(...any) error }) (model.Run, error) {
 		summary, ct string
 		start, end  string
 	)
-	err := row.Scan(&r.ID, &r.InstanceID, &r.RunnerID, &r.AppID, &r.Mode, &r.Status, &r.Trigger,
+	err := row.Scan(&r.ID, &r.AgentID, &r.AppID, &r.Mode, &r.Status, &r.Trigger,
 		&r.CommitBefore, &r.CommitAfter, &r.CommitMsg, &summary, &ct, &r.OutputTail, &start, &end)
 	if err != nil {
 		return r, err
@@ -2475,7 +2387,7 @@ func scanRunFull(row interface{ Scan(...any) error }) (model.Run, error) {
 		resources   string
 		start, end  string
 	)
-	err := row.Scan(&r.ID, &r.InstanceID, &r.RunnerID, &r.AppID, &r.Mode, &r.Status, &r.Trigger,
+	err := row.Scan(&r.ID, &r.AgentID, &r.AppID, &r.Mode, &r.Status, &r.Trigger,
 		&r.CommitBefore, &r.CommitAfter, &r.CommitMsg, &summary, &ct, &r.OutputTail, &start, &end,
 		&r.Output, &r.OutputText, &r.OutputDiff, &resources)
 	if err != nil {
@@ -2491,9 +2403,9 @@ func scanRunFull(row interface{ Scan(...any) error }) (model.Run, error) {
 
 func (s *sqlstore) CreateRun(ctx context.Context, r model.Run) (model.Run, error) {
 	id, err := s.insertID(ctx,
-		`INSERT INTO runs (instance_id, runner_id, app_id, mode, status, trigger, commit_before, commit_after, commit_msg, summary, changed_tasks, output_tail, output, output_text, output_diff, resources, started_at, finished_at)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.InstanceID, r.RunnerID, r.AppID, r.Mode, r.Status, r.Trigger, r.CommitBefore, r.CommitAfter, r.CommitMsg,
+		`INSERT INTO runs (agent_id, app_id, mode, status, trigger, commit_before, commit_after, commit_msg, summary, changed_tasks, output_tail, output, output_text, output_diff, resources, started_at, finished_at)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.AgentID, r.AppID, r.Mode, r.Status, r.Trigger, r.CommitBefore, r.CommitAfter, r.CommitMsg,
 		encodeSummary(r.Summary), encodeTasks(r.ChangedTasks), r.OutputTail, truncateStr(r.Output, 64<<10),
 		truncateStr(r.OutputText, 1<<20), truncateStr(r.OutputDiff, 256<<10),
 		encodeResources(r.Resources),
@@ -2512,11 +2424,11 @@ func truncateStr(s string, n int) string {
 	return s[len(s)-n:]
 }
 
-func (s *sqlstore) LatestRun(ctx context.Context, instanceID string, appID int64, mode string) (model.Run, error) {
+func (s *sqlstore) LatestRun(ctx context.Context, agentID string, appID int64, mode string) (model.Run, error) {
 	row := s.queryRow(ctx,
 		`SELECT `+runColsLight+`
-		 FROM runs WHERE instance_id=? AND app_id=? AND mode=? ORDER BY id DESC LIMIT 1`,
-		instanceID, appID, mode)
+		 FROM runs WHERE agent_id=? AND app_id=? AND mode=? ORDER BY id DESC LIMIT 1`,
+		agentID, appID, mode)
 	r, err := scanRunLight(row)
 	if err != nil {
 		return r, wrap(err, "latest run")
@@ -2524,16 +2436,16 @@ func (s *sqlstore) LatestRun(ctx context.Context, instanceID string, appID int64
 	return r, nil
 }
 
-func (s *sqlstore) ListLatestRuns(ctx context.Context, instanceIDs, modes []string) ([]model.Run, error) {
-	if len(instanceIDs) == 0 || len(modes) == 0 {
+func (s *sqlstore) ListLatestRuns(ctx context.Context, agentIDs, modes []string) ([]model.Run, error) {
+	if len(agentIDs) == 0 || len(modes) == 0 {
 		return []model.Run{}, nil
 	}
 	q := `SELECT ` + runColsLight + ` FROM runs
-		WHERE instance_id IN (` + placeholders(len(instanceIDs)) + `)
+		WHERE agent_id IN (` + placeholders(len(agentIDs)) + `)
 		  AND mode IN (` + placeholders(len(modes)) + `)
-		  AND id = (SELECT MAX(r2.id) FROM runs r2 WHERE r2.instance_id=runs.instance_id AND r2.app_id=runs.app_id AND r2.mode=runs.mode)
-		ORDER BY instance_id, app_id, mode`
-	args := append(anyArgs(instanceIDs), anyArgs(modes)...)
+		  AND id = (SELECT MAX(r2.id) FROM runs r2 WHERE r2.agent_id=runs.agent_id AND r2.app_id=runs.app_id AND r2.mode=runs.mode)
+		ORDER BY agent_id, app_id, mode`
+	args := append(anyArgs(agentIDs), anyArgs(modes)...)
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, wrap(err, "list latest runs")
@@ -2566,8 +2478,8 @@ func (s *sqlstore) CreateCommand(ctx context.Context, c model.Command) (model.Co
 	c.CreatedAt = nowCtx(ctx)
 	c.Status = model.CmdPending
 	cid, err := s.insertID(ctx,
-		`INSERT INTO commands (instance_id, app_id, action, status, created_at) VALUES (?,?,?,?,?)`,
-		c.InstanceID, c.AppID, c.Action, c.Status, tm(c.CreatedAt))
+		`INSERT INTO commands (agent_id, app_id, action, status, created_at) VALUES (?,?,?,?,?)`,
+		c.AgentID, c.AppID, c.Action, c.Status, tm(c.CreatedAt))
 	if err != nil {
 		return c, fmt.Errorf("create command: %w", err)
 	}
@@ -2575,26 +2487,26 @@ func (s *sqlstore) CreateCommand(ctx context.Context, c model.Command) (model.Co
 	return c, nil
 }
 
-func (s *sqlstore) PendingCommands(ctx context.Context, instanceID string) ([]model.Command, error) {
+func (s *sqlstore) PendingCommands(ctx context.Context, agentID string) ([]model.Command, error) {
 	return s.queryCommands(ctx,
-		`SELECT * FROM commands WHERE instance_id=? AND status=? ORDER BY id ASC`, instanceID, model.CmdPending)
+		`SELECT * FROM commands WHERE agent_id=? AND status=? ORDER BY id ASC`, agentID, model.CmdPending)
 }
 
 // staleCommandAge is how long a command may stay 'running' before the server
 // assumes the agent died mid-run and offers it again on the next checkin.
 const staleCommandAge = 30 * time.Minute
 
-func (s *sqlstore) ClaimCommands(ctx context.Context, instanceID string) ([]model.Command, error) {
+func (s *sqlstore) ClaimCommands(ctx context.Context, agentID string) ([]model.Command, error) {
 	now := nowCtx(ctx)
 	// Requeue commands left 'running' by an agent that crashed or was killed
 	// before reporting the result, otherwise they are lost forever.
 	if _, err := s.exec(ctx,
-		`UPDATE commands SET status=?, claimed_at=NULL WHERE instance_id=? AND status='running' AND (claimed_at IS NULL OR claimed_at < ?)`,
-		model.CmdPending, instanceID, tm(now.Add(-staleCommandAge))); err != nil {
+		`UPDATE commands SET status=?, claimed_at=NULL WHERE agent_id=? AND status='running' AND (claimed_at IS NULL OR claimed_at < ?)`,
+		model.CmdPending, agentID, tm(now.Add(-staleCommandAge))); err != nil {
 		return nil, fmt.Errorf("requeue stale commands: %w", err)
 	}
 	cmds, err := s.queryCommands(ctx,
-		`SELECT * FROM commands WHERE instance_id=? AND status=? ORDER BY id ASC`, instanceID, model.CmdPending)
+		`SELECT * FROM commands WHERE agent_id=? AND status=? ORDER BY id ASC`, agentID, model.CmdPending)
 	if err != nil {
 		return nil, err
 	}
@@ -2618,12 +2530,12 @@ func (s *sqlstore) ClaimCommands(ctx context.Context, instanceID string) ([]mode
 	return claimed, nil
 }
 
-func (s *sqlstore) CompleteCommand(ctx context.Context, instanceID string, id int64, status, result, commit string) error {
+func (s *sqlstore) CompleteCommand(ctx context.Context, agentID string, id int64, status, result, commit string) error {
 	// 'running' as well as stale 'pending' can be completed (single agent path),
-	// but only for a command owned by the reporting instance.
+	// but only for a command owned by the reporting agent.
 	res, err := s.exec(ctx,
-		`UPDATE commands SET status=?, result=?, repo_commit=?, done_at=? WHERE id=? AND instance_id=?`,
-		status, result, commit, tm(time.Now().UTC()), id, instanceID)
+		`UPDATE commands SET status=?, result=?, repo_commit=?, done_at=? WHERE id=? AND agent_id=?`,
+		status, result, commit, tm(time.Now().UTC()), id, agentID)
 	if err != nil {
 		return fmt.Errorf("complete command: %w", err)
 	}
@@ -2644,10 +2556,10 @@ func (s *sqlstore) PruneCommands(ctx context.Context, before time.Time) (int64, 
 	return n, nil
 }
 
-func (s *sqlstore) LatestCommand(ctx context.Context, instanceID string, appID int64, action string) (model.Command, error) {
+func (s *sqlstore) LatestCommand(ctx context.Context, agentID string, appID int64, action string) (model.Command, error) {
 	return s.queryOne(ctx,
-		`SELECT * FROM commands WHERE instance_id=? AND app_id=? AND action=? ORDER BY id DESC LIMIT 1`,
-		instanceID, appID, action)
+		`SELECT * FROM commands WHERE agent_id=? AND app_id=? AND action=? ORDER BY id DESC LIMIT 1`,
+		agentID, appID, action)
 }
 
 func (s *sqlstore) queryCommands(ctx context.Context, q string, args ...any) ([]model.Command, error) {
@@ -2678,7 +2590,7 @@ func scanCommand(row interface{ Scan(...any) error }) (model.Command, error) {
 		done    *string
 		claimed *string
 	)
-	err := row.Scan(&c.ID, &c.InstanceID, &c.AppID, &c.Action, &c.Status, &c.Result,
+	err := row.Scan(&c.ID, &c.AgentID, &c.AppID, &c.Action, &c.Status, &c.Result,
 		&c.RepoCommit, &created, &done, &claimed)
 	if err != nil {
 		return c, err
@@ -2743,39 +2655,39 @@ func int64Args(ids []int64) []any {
 	return out
 }
 
-func (s *sqlstore) ListInstancesScoped(ctx context.Context, projects []string, limit, offset int) ([]model.Instance, error) {
+func (s *sqlstore) ListAgentsScoped(ctx context.Context, projects []string, limit, offset int) ([]model.Agent, error) {
 	if len(projects) == 0 {
-		return []model.Instance{}, nil
+		return []model.Agent{}, nil
 	}
 	if limit <= 0 {
 		limit = 100
 	}
-	q := `SELECT ` + instanceCols + ` FROM instances WHERE project IN (` + placeholders(len(projects)) + `) ORDER BY name LIMIT ? OFFSET ?`
+	q := `SELECT ` + agentCols + ` FROM agents WHERE project IN (` + placeholders(len(projects)) + `) ORDER BY name LIMIT ? OFFSET ?`
 	args := append(anyArgs(projects), limit, offset)
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {
-		return nil, wrap(err, "list scoped instances")
+		return nil, wrap(err, "list scoped agents")
 	}
 	defer rows.Close()
-	out := []model.Instance{}
+	out := []model.Agent{}
 	for rows.Next() {
-		inst, err := scanInstance(rows)
+		inst, err := scanAgent(rows)
 		if err != nil {
-			return nil, wrap(err, "scan instance")
+			return nil, wrap(err, "scan agent")
 		}
 		out = append(out, inst)
 	}
 	return out, rows.Err()
 }
 
-func (s *sqlstore) CountInstancesScoped(ctx context.Context, projects []string) (int, error) {
+func (s *sqlstore) CountAgentsScoped(ctx context.Context, projects []string) (int, error) {
 	if len(projects) == 0 {
 		return 0, nil
 	}
 	var n int
-	q := `SELECT COUNT(*) FROM instances WHERE project IN (` + placeholders(len(projects)) + `)`
+	q := `SELECT COUNT(*) FROM agents WHERE project IN (` + placeholders(len(projects)) + `)`
 	if err := s.queryRow(ctx, q, anyArgs(projects)...).Scan(&n); err != nil {
-		return 0, wrap(err, "count scoped instances")
+		return 0, wrap(err, "count scoped agents")
 	}
 	return n, nil
 }
@@ -2874,13 +2786,13 @@ func (s *sqlstore) UpdateProject(ctx context.Context, in model.Project) error {
 		}
 		return fmt.Errorf("update project: %w", err)
 	}
-	// Cascade a rename so applications/instances stay inside their project.
+	// Cascade a rename so applications/agents stay inside their project.
 	if old != "" && old != in.Name {
 		if _, err := s.exec(ctx, `UPDATE applications SET project=? WHERE project=?`, in.Name, old); err != nil {
 			return fmt.Errorf("cascade application project: %w", err)
 		}
-		if _, err := s.exec(ctx, `UPDATE instances SET project=? WHERE project=?`, in.Name, old); err != nil {
-			return fmt.Errorf("cascade instance project: %w", err)
+		if _, err := s.exec(ctx, `UPDATE agents SET project=? WHERE project=?`, in.Name, old); err != nil {
+			return fmt.Errorf("cascade agent project: %w", err)
 		}
 	}
 	return nil
@@ -2902,22 +2814,22 @@ func (s *sqlstore) CountApplicationsInProject(ctx context.Context, project strin
 	return n, nil
 }
 
-func (s *sqlstore) CountInstancesInProject(ctx context.Context, project string) (int, error) {
+func (s *sqlstore) CountAgentsInProject(ctx context.Context, project string) (int, error) {
 	var n int
-	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM instances WHERE project=?`, project).Scan(&n); err != nil {
-		return 0, wrap(err, "count instances in project")
+	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM agents WHERE project=?`, project).Scan(&n); err != nil {
+		return 0, wrap(err, "count agents in project")
 	}
 	return n, nil
 }
 
 // ---- Regions ----
 
-const regionCols = `r.id, r.name, r.description, r.created_at, (SELECT COUNT(*) FROM instances i WHERE i.region=r.name)`
+const regionCols = `r.id, r.name, r.description, r.created_at, (SELECT COUNT(*) FROM agents i WHERE i.region=r.name)`
 
 func scanRegion(row interface{ Scan(...any) error }) (model.Region, error) {
 	var r model.Region
 	var created string
-	if err := row.Scan(&r.ID, &r.Name, &r.Description, &created, &r.Instances); err != nil {
+	if err := row.Scan(&r.ID, &r.Name, &r.Description, &created, &r.Agents); err != nil {
 		return r, err
 	}
 	r.CreatedAt = parseTime(created)
@@ -2976,7 +2888,7 @@ func (s *sqlstore) CreateRegion(ctx context.Context, in model.Region) (model.Reg
 		return in, fmt.Errorf("create region: %w", err)
 	}
 	in.ID = id
-	in.Instances = 0
+	in.Agents = 0
 	return in, nil
 }
 
@@ -2999,8 +2911,8 @@ func (s *sqlstore) UpdateRegion(ctx context.Context, in model.Region) error {
 		return fmt.Errorf("update region: %w", err)
 	}
 	if old != in.Name {
-		if _, err := s.exec(ctx, `UPDATE instances SET region=? WHERE region=?`, in.Name, old); err != nil {
-			return fmt.Errorf("cascade instance region: %w", err)
+		if _, err := s.exec(ctx, `UPDATE agents SET region=? WHERE region=?`, in.Name, old); err != nil {
+			return fmt.Errorf("cascade agent region: %w", err)
 		}
 	}
 	return nil
@@ -3479,335 +3391,6 @@ func (s *sqlstore) DeleteExpiredOperatorSessions(ctx context.Context, before tim
 	return nil
 }
 
-// ---- Runners and runner jobs ----
-
-const runnerJobCols = `j.id, j.app_id, a.name, a.project, j.mode, j.trigger, j.status, j.required_tags, j.runner_id, j.run_id, j.error, j.created_at, j.claimed_at, j.finished_at`
-
-func scanRunnerJob(row interface{ Scan(...any) error }) (model.RunnerJob, error) {
-	var (
-		job          model.RunnerJob
-		requiredTags string
-		created      string
-		claimed      sql.NullString
-		finished     sql.NullString
-	)
-	err := row.Scan(&job.ID, &job.AppID, &job.AppName, &job.Project, &job.Mode, &job.Trigger, &job.Status,
-		&requiredTags, &job.RunnerID, &job.RunID, &job.Error, &created, &claimed, &finished)
-	if err != nil {
-		return job, err
-	}
-	job.RequiredTags = decodeTags(requiredTags)
-	job.CreatedAt = parseTime(created)
-	if claimed.Valid {
-		job.ClaimedAt = parseTime(claimed.String)
-	}
-	if finished.Valid {
-		job.FinishedAt = parseTime(finished.String)
-	}
-	return job, nil
-}
-
-func (s *sqlstore) UpsertRunner(ctx context.Context, id string, tags []string, version string, runtime model.RunnerRuntime, now time.Time) error {
-	rt, err := json.Marshal(runtime)
-	if err != nil {
-		return fmt.Errorf("marshal runner runtime: %w", err)
-	}
-	_, err = s.exec(ctx,
-		`INSERT INTO runners (id, tags, version, runtime, last_seen, created_at) VALUES (?,?,?,?,?,?)
-		 ON CONFLICT(id) DO UPDATE SET tags=excluded.tags, version=excluded.version, runtime=excluded.runtime, last_seen=excluded.last_seen`,
-		id, encodeTags(tags), version, string(rt), tm(now), tm(now))
-	if err != nil {
-		return fmt.Errorf("upsert runner: %w", err)
-	}
-	return nil
-}
-
-func (s *sqlstore) CreateRunner(ctx context.Context, id string, tags []string, maxParallel int) (model.Runner, error) {
-	now := nowCtx(ctx)
-	res, err := s.exec(ctx,
-		`INSERT INTO runners (id, tags, max_parallel, version, last_seen, created_at) VALUES (?,?,?,?,?,?)
-		 ON CONFLICT(id) DO NOTHING`,
-		id, encodeTags(tags), maxParallel, "", "", tm(now))
-	if err != nil {
-		return model.Runner{}, fmt.Errorf("create runner: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return model.Runner{}, ErrConflict
-	}
-	return model.Runner{ID: id, Tags: tags, MaxParallel: maxParallel, CreatedAt: now}, nil
-}
-
-func (s *sqlstore) UpdateRunner(ctx context.Context, id string, tags []string, maxParallel int) error {
-	res, err := s.exec(ctx, `UPDATE runners SET tags=?, max_parallel=? WHERE id=?`, encodeTags(tags), maxParallel, id)
-	if err != nil {
-		return fmt.Errorf("update runner: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-func (s *sqlstore) DeleteRunner(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM runners WHERE id=?`), id)
-	if err != nil {
-		return fmt.Errorf("delete runner: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	if _, err := tx.ExecContext(ctx, s.rebind(
-		`UPDATE runner_jobs SET status=?, runner_id='', claimed_at=NULL WHERE runner_id=? AND status=?`),
-		model.JobQueued, id, model.JobRunning); err != nil {
-		return fmt.Errorf("requeue runner jobs: %w", err)
-	}
-	return tx.Commit()
-}
-
-func (s *sqlstore) ListRunners(ctx context.Context) ([]model.Runner, error) {
-	rows, err := s.query(ctx, `SELECT id, tags, max_parallel, version, runtime, last_seen, created_at FROM runners ORDER BY last_seen DESC, id`)
-	if err != nil {
-		return nil, wrap(err, "list runners")
-	}
-	defer rows.Close()
-	out := []model.Runner{}
-	for rows.Next() {
-		var (
-			r                           model.Runner
-			tags, runtime, seen, create string
-		)
-		if err := rows.Scan(&r.ID, &tags, &r.MaxParallel, &r.Version, &runtime, &seen, &create); err != nil {
-			return nil, wrap(err, "scan runner")
-		}
-		r.Tags = decodeTags(tags)
-		_ = json.Unmarshal([]byte(runtime), &r.Runtime)
-		r.LastSeen = parseTime(seen)
-		r.CreatedAt = parseTime(create)
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func (s *sqlstore) CreateRunnerJob(ctx context.Context, appID int64, mode, trigger string, requiredTags []string) (model.RunnerJob, error) {
-	now := nowCtx(ctx)
-	id, err := s.insertID(ctx,
-		`INSERT INTO runner_jobs (app_id, mode, trigger, status, required_tags, created_at) VALUES (?,?,?,?,?,?)`,
-		appID, mode, trigger, model.JobQueued, encodeTags(requiredTags), tm(now))
-	if err != nil {
-		return model.RunnerJob{}, fmt.Errorf("create runner job: %w", err)
-	}
-	return model.RunnerJob{
-		ID: id, AppID: appID, Mode: mode, Trigger: trigger, Status: model.JobQueued,
-		RequiredTags: requiredTags, CreatedAt: now,
-	}, nil
-}
-
-func (s *sqlstore) DeleteQueuedRunnerJobs(ctx context.Context, appID int64) error {
-	_, err := s.exec(ctx, `DELETE FROM runner_jobs WHERE app_id=? AND status=?`, appID, model.JobQueued)
-	if err != nil {
-		return fmt.Errorf("delete queued runner jobs: %w", err)
-	}
-	return nil
-}
-
-func (s *sqlstore) ListRunnerJobs(ctx context.Context, appID int64, limit int) ([]model.RunnerJob, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	q := `SELECT ` + runnerJobCols + ` FROM runner_jobs j JOIN applications a ON a.id=j.app_id`
-	args := []any{}
-	if appID > 0 {
-		q += ` WHERE j.app_id=?`
-		args = append(args, appID)
-	}
-	q += ` ORDER BY j.id DESC LIMIT ?`
-	args = append(args, limit)
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, wrap(err, "list runner jobs")
-	}
-	defer rows.Close()
-	out := []model.RunnerJob{}
-	for rows.Next() {
-		job, err := scanRunnerJob(rows)
-		if err != nil {
-			return nil, wrap(err, "scan runner job")
-		}
-		out = append(out, job)
-	}
-	return out, rows.Err()
-}
-
-func tagsContainAll(required, provided []string) bool {
-	if len(required) == 0 {
-		return true
-	}
-	have := make(map[string]struct{}, len(provided))
-	for _, t := range provided {
-		have[strings.ToLower(strings.TrimSpace(t))] = struct{}{}
-	}
-	for _, t := range required {
-		if _, ok := have[strings.ToLower(strings.TrimSpace(t))]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
-func (s *sqlstore) ClaimRunnerJob(ctx context.Context, runnerID string, tags []string, staleBefore time.Time) (model.RunnerJob, error) {
-	release, err := s.AcquireLock(ctx, "runner-claim:"+runnerID)
-	if err != nil {
-		return model.RunnerJob{}, err
-	}
-	defer release()
-	if _, err := s.exec(ctx,
-		`UPDATE runner_jobs SET status=?, runner_id='', claimed_at=NULL
-		 WHERE status=? AND claimed_at IS NOT NULL AND claimed_at < ?`,
-		model.JobQueued, model.JobRunning, tm(staleBefore)); err != nil {
-		return model.RunnerJob{}, fmt.Errorf("requeue stale runner jobs: %w", err)
-	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.RunnerJob{}, err
-	}
-	defer tx.Rollback()
-
-	var maxParallel int
-	err = tx.QueryRowContext(ctx, s.rebind(`SELECT max_parallel FROM runners WHERE id=?`), runnerID).Scan(&maxParallel)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return model.RunnerJob{}, fmt.Errorf("runner parallel limit: %w", err)
-	}
-	if maxParallel <= 0 {
-		maxParallel = 2
-	}
-	var running int
-	if err := tx.QueryRowContext(ctx, s.rebind(
-		`SELECT COUNT(*) FROM runner_jobs WHERE runner_id=? AND status=?`), runnerID, model.JobRunning).Scan(&running); err != nil {
-		return model.RunnerJob{}, fmt.Errorf("count runner jobs: %w", err)
-	}
-	if running >= maxParallel {
-		return model.RunnerJob{}, ErrNotFound
-	}
-
-	rows, err := tx.QueryContext(ctx, s.rebind(
-		`SELECT `+runnerJobCols+` FROM runner_jobs j JOIN applications a ON a.id=j.app_id
-		 WHERE j.status=? AND a.execution_mode=? ORDER BY j.id ASC`), model.JobQueued, model.ExecRunner)
-	if err != nil {
-		return model.RunnerJob{}, fmt.Errorf("list queued runner jobs: %w", err)
-	}
-	var candidates []model.RunnerJob
-	for rows.Next() {
-		job, err := scanRunnerJob(rows)
-		if err != nil {
-			rows.Close()
-			return model.RunnerJob{}, fmt.Errorf("scan queued runner job: %w", err)
-		}
-		candidates = append(candidates, job)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return model.RunnerJob{}, err
-	}
-	rows.Close()
-
-	now := nowCtx(ctx)
-	for _, job := range candidates {
-		if !tagsContainAll(job.RequiredTags, tags) {
-			continue
-		}
-		res, err := tx.ExecContext(ctx, s.rebind(
-			`UPDATE runner_jobs SET status=?, runner_id=?, claimed_at=? WHERE id=? AND status=?`),
-			model.JobRunning, runnerID, tm(now), job.ID, model.JobQueued)
-		if err != nil {
-			return model.RunnerJob{}, fmt.Errorf("claim runner job: %w", err)
-		}
-		n, _ := res.RowsAffected()
-		if n != 1 {
-			continue
-		}
-		if err := tx.Commit(); err != nil {
-			return model.RunnerJob{}, err
-		}
-		job.Status = model.JobRunning
-		job.RunnerID = runnerID
-		job.ClaimedAt = now
-		return job, nil
-	}
-	return model.RunnerJob{}, ErrNotFound
-}
-
-func (s *sqlstore) FinishRunnerJob(ctx context.Context, jobID int64, runnerID, status, errMsg string, run model.Run, now time.Time) (model.Run, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return run, err
-	}
-	defer tx.Rollback()
-
-	res, err := tx.ExecContext(ctx, s.rebind(
-		`UPDATE runner_jobs SET status=?, error=?, finished_at=? WHERE id=? AND runner_id=? AND status=?`),
-		status, errMsg, tm(now), jobID, runnerID, model.JobRunning)
-	if err != nil {
-		return run, fmt.Errorf("finish runner job: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if n != 1 {
-		return run, ErrLeaseLost
-	}
-	var appID int64
-	var mode, trigger string
-	if err := tx.QueryRowContext(ctx, s.rebind(
-		`SELECT app_id, mode, trigger FROM runner_jobs WHERE id=?`), jobID).Scan(&appID, &mode, &trigger); err != nil {
-		return run, fmt.Errorf("load finished runner job: %w", err)
-	}
-	run.AppID = appID
-	run.RunnerID = runnerID
-	run.Mode = mode
-	run.Trigger = trigger
-
-	insert := `INSERT INTO runs (instance_id, runner_id, app_id, mode, status, trigger, commit_before, commit_after, commit_msg, summary, changed_tasks, output_tail, output, output_text, output_diff, resources, started_at, finished_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-	args := []any{
-		run.InstanceID, run.RunnerID, run.AppID, run.Mode, run.Status, run.Trigger,
-		run.CommitBefore, run.CommitAfter, run.CommitMsg,
-		encodeSummary(run.Summary), encodeTasks(run.ChangedTasks), run.OutputTail,
-		truncateStr(run.Output, 64<<10), truncateStr(run.OutputText, 1<<20),
-		truncateStr(run.OutputDiff, 256<<10), encodeResources(run.Resources),
-		tm(run.StartedAt), tm(run.FinishedAt),
-	}
-	var runID int64
-	if s.driver == "pgx" {
-		if err := tx.QueryRowContext(ctx, s.rebind(insert+" RETURNING id"), args...).Scan(&runID); err != nil {
-			return run, fmt.Errorf("insert runner run: %w", err)
-		}
-	} else {
-		res, err := tx.ExecContext(ctx, s.rebind(insert), args...)
-		if err != nil {
-			return run, fmt.Errorf("insert runner run: %w", err)
-		}
-		runID, err = res.LastInsertId()
-		if err != nil {
-			return run, fmt.Errorf("runner run id: %w", err)
-		}
-	}
-	run.ID = runID
-	if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE runner_jobs SET run_id=? WHERE id=?`), runID, jobID); err != nil {
-		return run, fmt.Errorf("link runner run: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return run, err
-	}
-	return run, nil
-}
-
 // ---- Leases ----
 
 // AcquireLease atomically takes a named lease. It returns false when another
@@ -4011,9 +3594,9 @@ func (s *sqlstore) AuditFacets(ctx context.Context) (model.AuditFacets, error) {
 	return out, rows.Err()
 }
 
-func (s *sqlstore) SetAssignmentTargetRevision(ctx context.Context, instanceID string, appID int64, revision string) error {
+func (s *sqlstore) SetAssignmentTargetRevision(ctx context.Context, agentID string, appID int64, revision string) error {
 	res, err := s.exec(ctx,
-		`UPDATE assignments SET target_revision=? WHERE instance_id=? AND app_id=?`, revision, instanceID, appID)
+		`UPDATE assignments SET target_revision=? WHERE agent_id=? AND app_id=?`, revision, agentID, appID)
 	if err != nil {
 		return fmt.Errorf("set target revision: %w", err)
 	}

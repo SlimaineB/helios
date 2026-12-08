@@ -40,8 +40,6 @@ services:
       HELIOS_OIDC_CLIENT_SECRET: dex-client-secret
       HELIOS_OIDC_GROUP_CLAIM: email
       HELIOS_OIDC_SCOPES: openid, profile, email, groups
-      # Enabled only when you export these (SSH runner).
-      HELIOS_RUNNER_TOKEN: ${HELIOS_RUNNER_TOKEN:-}
     volumes:
       - ./hack/dex/rbac.yaml:/etc/helios/rbac.yaml:ro
     depends_on:

@@ -14,8 +14,8 @@ to Helios objects:
 - `Application`
 - `Assignment`
 
-Instances are still created when an agent registers with a bootstrap token;
-manifests can reference an existing instance in an `Assignment`.
+Agents are still created when an agent registers with a bootstrap token;
+manifests can reference an existing agent in an `Assignment`.
 
 ## Activate it
 
@@ -140,8 +140,8 @@ spec:
     templates/*.j2
 ```
 
-A runner-mode application declares its execution mode and tagged inventory
-source in the same manifest:
+An application with an inventory source runs over SSH; without one it runs
+locally on the assigned agent:
 
 ```yaml
 apiVersion: helios.dev/v1alpha1
@@ -153,8 +153,6 @@ spec:
   repoRef: finance-infra
   branch: main
   path: ansible/site.yml
-  executionMode: runner
-  runnerTags: [eu, prod, web]
   inventorySource: hub
   inventory:
     groups:
@@ -174,10 +172,8 @@ spec:
 | `spec.repoRef` | one of | Repository manifest name, or an existing registry name |
 | `spec.branch` | no | Revision to track; default `main` |
 | `spec.path` | no | Playbook path; default `site.yml` |
-| `spec.executionMode` | no | `agent` (default) or `runner` |
-| `spec.runnerTags` | no | Tags a runner must all advertise; list or comma-separated string |
-| `spec.tags` | no | Free-form labels for organizing/searching applications (not runner routing) |
-| `spec.inventorySource` | no | `repo` (default) or `hub`; `hub` requires `executionMode: runner` |
+| `spec.tags` | no | Free-form labels for organizing/searching applications |
+| `spec.inventorySource` | no | `repo` (default) or `hub` |
 | `spec.inventoryPath` | no | Inventory file, directory, dynamic script or plugin config in the repo for `inventorySource: repo` |
 | `spec.inventory` | no | Inline hub inventory object (`groups`, hosts, vars) for `inventorySource: hub` |
 | `spec.vars` | no | Map rendered to Ansible extra-vars JSON |
@@ -188,11 +184,9 @@ spec:
 The project must exist and its `repoPatterns` must allow the repository URL.
 The repository is registered automatically if needed.
 
-Runner applications are **not assigned to instances**. `autoHeal` is forced to
-`false` in runner mode because v1 dispatches jobs on demand. The runner fleet
-itself is runtime infrastructure (processes or pods that heartbeat with tags),
-not a GitOps object; the manifest declares which applications and tags they may
-execute.
+Every application is assigned to agents, whether it runs locally or over SSH.
+Set `inventorySource`/`inventoryPath`/`inventory` to run the playbook from the
+assigned agent over SSH; leave them out to run locally.
 
 ### Assignment
 
@@ -203,7 +197,7 @@ metadata:
   name: web-on-prod-1
 spec:
   application: web
-  instance: ins-ebd616a44889
+  agent: ins-ebd616a44889
   autoHeal: true
 ```
 
@@ -212,10 +206,10 @@ spec:
 | `metadata.name` | yes | Human-readable assignment name |
 | `metadata.project` / `spec.project` | no | Optional consistency check |
 | `spec.application` | yes | Existing application name |
-| `spec.instance` | yes | Existing instance ID |
+| `spec.agent` | yes | Existing agent ID |
 | `spec.autoHeal` | no | Override the application default for this assignment |
 
-The application and instance must belong to the same project.
+The application and agent must belong to the same project.
 
 ## Reconciliation behaviour
 
@@ -241,10 +235,10 @@ only objects recorded as managed by that config repository are candidates.
 
 Deletion is conservative:
 
-- an application still assigned to an instance is kept and reported as an
+- an application still assigned to an agent is kept and reported as an
   error;
 - a repository still used by an application is kept;
-- a project still used by applications or instances is kept.
+- a project still used by applications or agents is kept.
 
 This means a manually created assignment can block a Git prune and surface an
 error instead of silently deleting something. Resolve it manually or remove the
@@ -335,10 +329,10 @@ project-scoped objects.
 
 - Polling only; no Git webhooks yet.
 - Config repository `branch` is a branch name only (no semver ranges or tags).
-- Instances are not created by manifests; they register through the agent token
+- Agents are not created by manifests; they register through the agent token
   flow.
 - Managed objects show a **GitOps** badge in Applications, Projects, Repositories
-  and instance assignments, and their edit/delete controls are disabled in the
+  and agent assignments, and their edit/delete controls are disabled in the
   UI. API responses include `managed_by` / `managed_by_repo_id`.
 - The server image now includes `git` and `openssh-client`. Source/binary
   installs need `git` available on the hub.
@@ -350,7 +344,7 @@ project-scoped objects.
 | `exec: "git": executable file not found` | install `git` on the hub or use a current image |
 | Authentication failed cloning the config repo | add a matching URL in **Repositories** with credentials |
 | `unknown project`, `repository reference not found` | fix ordering/references in the manifests |
-| `application and instance belong to different projects` | move the app or instance into the same project |
+| `application and agent belong to different projects` | move the app or agent into the same project |
 | `already managed by another config repo` | remove the duplicate object from one config repo |
 | `prune: application is still assigned…` | remove/reassign the manual assignment first |
 | Sync says success but nothing changed | files must be `.yaml`/`.yml` under the configured `path` |

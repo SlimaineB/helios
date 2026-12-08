@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { LayoutGrid, List } from 'lucide-react'
-import { api, instanceOnline, projectLabel, stateLabel } from '../api/client.js'
+import { api, agentOnline, projectLabel, stateLabel } from '../api/client.js'
 import Modal from '../components/Modal.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import CopyButton from '../components/CopyButton.jsx'
@@ -30,25 +30,25 @@ const normalizeState = (state) => {
   return state || 'unknown'
 }
 
-const INSTANCE_SUMMARY_CAP = 5000
+const AGENT_SUMMARY_CAP = 5000
 
-async function fetchInstanceSummaries() {
+async function fetchAgentSummaries() {
   const limit = 500
   let offset = 0
   let total = 0
   const items = []
   do {
-    const page = await api.instances(`?limit=${limit}&offset=${offset}&compact=1`)
+    const page = await api.agents(`?limit=${limit}&offset=${offset}&compact=1`)
     const rows = Array.isArray(page.items) ? page.items : []
     items.push(...rows)
     total = Number(page.total) || 0
     offset += rows.length
-    if (!rows.length || items.length >= total || items.length >= INSTANCE_SUMMARY_CAP) break
-  } while (items.length < total && items.length < INSTANCE_SUMMARY_CAP)
+    if (!rows.length || items.length >= total || items.length >= AGENT_SUMMARY_CAP) break
+  } while (items.length < total && items.length < AGENT_SUMMARY_CAP)
   return { items, total, truncated: total > items.length }
 }
 
-function buildSummaries(projects, applications, instances) {
+function buildSummaries(projects, applications, agents) {
   const map = new Map()
   const projectByName = new Map(projects.map((project) => [project.name, project]))
 
@@ -65,7 +65,7 @@ function buildSummaries(projects, applications, instances) {
         key,
         project,
         appIds: new Set(),
-        instances: 0,
+        agents: 0,
         online: 0,
         tags: new Map(),
         states: new Set(),
@@ -85,10 +85,10 @@ function buildSummaries(projects, applications, instances) {
     summary.search.push(app.name)
   }
 
-  for (const inst of instances) {
+  for (const inst of agents) {
     const summary = ensure(inst.project || '')
-    const isOnline = instanceOnline(inst)
-    summary.instances++
+    const isOnline = agentOnline(inst)
+    summary.agents++
     if (isOnline) summary.online++
     summary.states.add(normalizeState(!isOnline ? 'offline' : inst.state))
     summary.search.push(inst.name, inst.id, inst.region || '', ...(inst.tags || []))
@@ -126,7 +126,7 @@ function ProjectTable({ rows, onEdit, onDelete, can }) {
             <th>Project</th>
             <th style={{ width: '30%' }}>Allowed repositories</th>
             <th style={{ width: '90px' }}>Apps</th>
-            <th style={{ width: '120px' }}>Instances</th>
+            <th style={{ width: '120px' }}>Agents</th>
             <th style={{ width: '130px' }}>Created</th>
             <th style={{ width: '250px' }}>Actions</th>
           </tr>
@@ -143,7 +143,7 @@ function ProjectTable({ rows, onEdit, onDelete, can }) {
                     {project.system && <span className="project-badge">system</span>}
                     {!project.system && <GitOpsBadge obj={project} />}
                     <span className="cell-sub">
-                      {summary.tags.length > 0 ? <TagList tags={summary.tags} /> : <span className="muted">no instance tags</span>}
+                      {summary.tags.length > 0 ? <TagList tags={summary.tags} /> : <span className="muted">no agent tags</span>}
                     </span>
                   </div>
                 </td>
@@ -159,8 +159,8 @@ function ProjectTable({ rows, onEdit, onDelete, can }) {
                 </td>
                 <td>
                   <div className="cell-title">
-                    <strong className="mono">{summary.instances}</strong>
-                    <span className="cell-sub">{summary.online} online · {summary.instances - summary.online} offline</span>
+                    <strong className="mono">{summary.agents}</strong>
+                    <span className="cell-sub">{summary.online} online · {summary.agents - summary.online} offline</span>
                   </div>
                 </td>
                 <td className="muted">
@@ -168,7 +168,7 @@ function ProjectTable({ rows, onEdit, onDelete, can }) {
                 </td>
                 <td>
                   <div className="row-actions">
-                    <Link className="btn ghost small" to={`/instances?project=${encodeURIComponent(project.system ? '__global__' : project.name)}`}>Instances</Link>
+                    <Link className="btn ghost small" to={`/agents?project=${encodeURIComponent(project.system ? '__global__' : project.name)}`}>Agents</Link>
                     <Link className="btn ghost small" to={`/applications?project=${encodeURIComponent(project.system ? '__global__' : project.name)}`}>Applications</Link>
                     {!project.system && (
                       <>
@@ -191,9 +191,9 @@ export default function Projects() {
   const { can } = useAuth()
   const [projects, setProjects] = useState([])
   const [applications, setApplications] = useState([])
-  const [instances, setInstances] = useState([])
-  const [instanceTotal, setInstanceTotal] = useState(0)
-  const [instancesTruncated, setInstancesTruncated] = useState(false)
+  const [agents, setAgents] = useState([])
+  const [agentTotal, setAgentTotal] = useState(0)
+  const [agentsTruncated, setAgentsTruncated] = useState(false)
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -215,16 +215,16 @@ export default function Projects() {
   const refresh = useCallback(async () => {
     try {
       setLoading(true)
-      const [projectList, appList, instancePage] = await Promise.all([
+      const [projectList, appList, agentPage] = await Promise.all([
         api.projects(),
         api.applications().catch(() => []),
-        fetchInstanceSummaries().catch(() => ({ items: [], total: 0, truncated: false })),
+        fetchAgentSummaries().catch(() => ({ items: [], total: 0, truncated: false })),
       ])
       setProjects(projectList)
       setApplications(appList)
-      setInstances(instancePage.items)
-      setInstanceTotal(instancePage.total)
-      setInstancesTruncated(instancePage.truncated)
+      setAgents(agentPage.items)
+      setAgentTotal(agentPage.total)
+      setAgentsTruncated(agentPage.truncated)
     } catch (e) {
       toast.error(e.message)
     } finally {
@@ -234,8 +234,8 @@ export default function Projects() {
   useEffect(() => { refresh() }, [refresh])
 
   const summaries = useMemo(
-    () => buildSummaries(projects, applications, instances),
-    [projects, applications, instances],
+    () => buildSummaries(projects, applications, agents),
+    [projects, applications, agents],
   )
 
   const projectOptions = useMemo(
@@ -286,9 +286,9 @@ export default function Projects() {
   const stats = useMemo(() => filtered.reduce((acc, summary) => ({
     projects: acc.projects + 1,
     apps: acc.apps + summary.apps,
-    instances: acc.instances + summary.instances,
+    agents: acc.agents + summary.agents,
     online: acc.online + summary.online,
-  }), { projects: 0, apps: 0, instances: 0, online: 0 }), [filtered])
+  }), { projects: 0, apps: 0, agents: 0, online: 0 }), [filtered])
 
   const filtersActive = !!(search || stateFilter || projectFilter || tagFilter || appFilter || onlineOnly)
 
@@ -330,7 +330,7 @@ export default function Projects() {
     }
     setConfirm({
       title: 'Delete project',
-      message: `Delete "${p.name}"? Projects still used by applications or instances cannot be deleted.`,
+      message: `Delete "${p.name}"? Projects still used by applications or agents cannot be deleted.`,
       onConfirm: () => doDelete(p),
       variant: 'danger'
     })
@@ -348,19 +348,19 @@ export default function Projects() {
   return (
     <section>
       <h1>Projects</h1>
-      <p className="muted">Projects scope applications and instances (RBAC object), and can restrict which git repositories their applications may use. The built-in <strong>default</strong> project is global and cannot be deleted.</p>
+      <p className="muted">Projects scope applications and agents (RBAC object), and can restrict which git repositories their applications may use. The built-in <strong>default</strong> project is global and cannot be deleted.</p>
 
       <div className="stats">
         <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{stats.projects}</span><span className="stat-label">Projects</span></div>
         <div className="stat-card"><span className="stat-dot ok" /><span className="stat-num">{stats.apps}</span><span className="stat-label">Applications</span></div>
         <div className="stat-card"><span className="stat-dot drift" /><span className="stat-num">{stats.online}</span><span className="stat-label">Online hosts</span></div>
-        <div className="stat-card"><span className="stat-dot offline" /><span className="stat-num">{stats.instances - stats.online}</span><span className="stat-label">Offline hosts</span></div>
+        <div className="stat-card"><span className="stat-dot offline" /><span className="stat-num">{stats.agents - stats.online}</span><span className="stat-label">Offline hosts</span></div>
       </div>
 
       <div className="filters">
         <SearchBox
           className="filter-search"
-          placeholder="Search project, repo pattern, instance, tag or application…"
+          placeholder="Search project, repo pattern, agent, tag or application…"
           value={search}
           onSearch={(value) => setList({ q: value })}
         />

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   CircleCheck, ClipboardCheck, History, Play, RefreshCw, Server, TriangleAlert, Pencil,
 } from 'lucide-react'
-import { api, instanceOnline, projectLabel } from '../api/client.js'
+import { api, agentOnline, projectLabel } from '../api/client.js'
 import Badge from '../components/Badge.jsx'
 import AutoHealChip, { appAutoHealMeta } from '../components/AutoHealChip.jsx'
 import DiffModal from '../components/DiffModal.jsx'
@@ -66,8 +66,8 @@ export default function Drift() {
   useEffect(() => { refresh() }, [refresh])
   useLiveRefresh(refresh, { interval: 10000 })
   const rows = useMemo(() => {
-    return (data?.items || []).map(({ instance, app }) => ({
-      inst: instance,
+    return (data?.items || []).map(({ agent, app }) => ({
+      inst: agent,
       app,
       state: app.stuck ? 'stuck' : 'drift',
       at: app.latest_check?.finished_at || app.last_check_at,
@@ -82,7 +82,7 @@ export default function Drift() {
   )
   const stats = {
     assignments: data?.stats?.total || 0,
-    instances: data?.stats?.instances || 0,
+    agents: data?.stats?.agents || 0,
     apps: data?.stats?.apps || 0,
     autoheal: data?.stats?.autoheal || 0,
   }
@@ -128,7 +128,7 @@ export default function Drift() {
 
       <div className="stats">
         <div className="stat-card"><span className="stat-dot drift" /><span className="stat-num">{stats.assignments}</span><span className="stat-label">Drifted assignments</span></div>
-        <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{stats.instances}</span><span className="stat-label">Instances</span></div>
+        <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{stats.agents}</span><span className="stat-label">Agents</span></div>
         <div className="stat-card"><span className="stat-dot apps" /><span className="stat-num">{stats.apps}</span><span className="stat-label">Applications</span></div>
         <div className="stat-card"><span className="stat-dot ok" /><span className="stat-num">{stats.autoheal}</span><span className="stat-label">Auto-heal enabled</span></div>
       </div>
@@ -136,7 +136,7 @@ export default function Drift() {
       <div className="filters">
         <SearchBox
           className="filter-search"
-          placeholder="Search instance, region or application…"
+          placeholder="Search agent, region or application…"
           value={search}
           onSearch={(value) => setList({ q: value, offset: 0 })}
         />
@@ -164,7 +164,7 @@ export default function Drift() {
             <thead>
               <tr>
                 <th style={{ width: '100px' }}>State</th>
-                <th>Instance</th>
+                <th>Agent</th>
                 <th>Application</th>
                 <th>Changed tasks</th>
                 <th style={{ width: '180px' }}>Auto-heal</th>
@@ -179,7 +179,7 @@ export default function Drift() {
                 const ah = appAutoHealMeta(inst, app)
                 const tasks = app.latest_check?.changed_tasks || []
                 const menu = [
-                  { label: 'Open instance', icon: Server, to: `/instances/${inst.id}` },
+                  { label: 'Open agent', icon: Server, to: `/agents/${inst.id}` },
                   { label: 'Open application', icon: History, to: `/applications/${app.application.id}` },
                   { separator: true },
                   {
@@ -199,7 +199,7 @@ export default function Drift() {
                     label: app.autoheal ? 'Disable auto-heal' : 'Enable auto-heal',
                     icon: Pencil,
                     onClick: () => toggleAutoHeal(inst, app),
-                    disabled: !can('instances', 'update') || !!busy[key] || ah.locked,
+                    disabled: !can('agents', 'update') || !!busy[key] || ah.locked,
                     title: ah.reason,
                   },
                 ]
@@ -208,12 +208,12 @@ export default function Drift() {
                     <td><Badge state={state} label={state === 'stuck' ? 'Stuck' : 'Drift'} small /></td>
                     <td>
                       <div className="cell-title">
-                        <Link to={`/instances/${inst.id}`} className="entity-link"><strong>{inst.name}</strong></Link>
+                        <Link to={`/agents/${inst.id}`} className="entity-link"><strong>{inst.name}</strong></Link>
                         <span className="cell-sub">
                           <span>{projectLabel(inst.project)}</span>
                           {inst.region && <span>· {inst.region}</span>}
                           <TagList tags={inst.tags} />
-                          {!instanceOnline(inst) && <span className="offline-text">· offline</span>}
+                          {!agentOnline(inst) && <span className="offline-text">· offline</span>}
                         </span>
                       </div>
                     </td>
@@ -246,7 +246,7 @@ export default function Drift() {
                             <input
                               type="checkbox"
                               checked={!!app.autoheal}
-                              disabled={!can('instances', 'update') || !!busy[key]}
+                              disabled={!can('agents', 'update') || !!busy[key]}
                               onChange={() => toggleAutoHeal(inst, app)}
                             />
                             <span className="slider" />

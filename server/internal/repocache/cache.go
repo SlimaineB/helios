@@ -452,7 +452,7 @@ func (c *Cache) pruneMirrors(ctx context.Context) {
 }
 
 // Start runs a periodic prune until ctx is cancelled. It is safe to call only
-// once per cache instance.
+// once per cache agent.
 func (c *Cache) Start(ctx context.Context) {
 	if c.cfg.TTL <= 0 && c.cfg.MaxBytes <= 0 {
 		return

@@ -6,7 +6,7 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`, which:
 2. builds multi-arch (`linux/amd64`, `linux/arm64`) container images and
    pushes them to GHCR;
 3. packages both Helm charts and pushes them as OCI artifacts to GHCR;
-4. builds the bare-metal server, agent and runner binaries for both architectures;
+4. builds the bare-metal server and agent binaries for both architectures;
 5. creates a GitHub Release with the bare-metal install packages, chart
    archives and `checksums.txt`.
 
@@ -70,7 +70,7 @@ helm install agent-1 \
   --version 1.2.3 \
   --namespace helios \
   --set config.server=http://helios-server:80 \
-  --set config.token='<instance-token>'
+  --set config.token='<agent-token>'
 ```
 
 When installing from a checkout instead, use `helm/helios-server` or
@@ -101,14 +101,10 @@ helios-server-linux-amd64
 helios-server-linux-arm64
 helios-agent-linux-amd64
 helios-agent-linux-arm64
-helios-runner-linux-amd64
-helios-runner-linux-arm64
 helios-server-<version>-linux-amd64.tar.gz   # binary + ui/ + install-server.sh
 helios-server-<version>-linux-arm64.tar.gz
 helios-agent-<version>-linux-amd64.tar.gz    # binary + install-agent.sh
 helios-agent-<version>-linux-arm64.tar.gz
-helios-runner-<version>-linux-amd64.tar.gz # binary + systemd unit + env example
-helios-runner-<version>-linux-arm64.tar.gz
 helios-server-<version>.tgz                  # Helm chart
 helios-agent-<version>.tgz                   # Helm chart
 checksums.txt
@@ -129,7 +125,7 @@ Install an agent in one command:
 curl -fsSL https://github.com/<owner>/helios/releases/latest/download/install.sh \
   | sudo sh -s -- agent \
       --server https://hub.example.com \
-      --token '<instance-token>'
+      --token '<agent-token>'
 ```
 
 Set `HELIOS_VERSION=v1.2.3` with `sudo env` to pin a release. The agent also

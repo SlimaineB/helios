@@ -33,14 +33,14 @@ security group.
 
 ### 2. Install an agent on each managed server
 
-In the UI, open **Instances → Register instance**, copy the token shown once,
+In the UI, open **Agents → Register agent**, copy the token shown once,
 then run this **on the server you want Helios to manage**:
 
 ```sh
 curl -fsSL https://github.com/SlimaineB/helios/releases/latest/download/install.sh \
   | sudo sh -s -- agent \
       --server http://YOUR_SERVER_IP:8080 \
-      --token 'PASTE_INSTANCE_TOKEN' \
+      --token 'PASTE_AGENT_TOKEN' \
       --poll-interval 30s
 ```
 
@@ -56,41 +56,27 @@ create system users, install packages, or write outside the agent state
 dir/home, opt that host into root with a systemd override:
 `systemctl edit helios-agent` and set `User=root`/`Group=root`.
 
-### Remote servers without installing an agent: runners
+### Remote servers without an agent: SSH inventory
 
-For hosts that must stay agentless, run a **`helios-runner`** on a
-controller/bastion and mark the application as **runner mode**. Nothing is
-installed on the managed hosts and Ansible runs over SSH:
+For hosts that must stay agentless, give the application an inventory and run it
+from an agent on a controller/bastion. Nothing is installed on the managed hosts
+and Ansible runs over SSH:
 
 ```text
-hub  ──HTTPS heartbeat/claim/result──▶  helios-runner  ──ssh──▶  inventory hosts
+hub  ──HTTPS checkin/commands──▶  helios-agent  ──ssh──▶  inventory hosts
 ```
 
-- The **managed hosts** need `sshd`, `python3` and an SSH account the runner can
+- The **managed hosts** need `sshd`, `python3` and an SSH account the agent can
   log into. They do not need the agent or `ansible-core`.
-- The **runner** needs `git`, `ansible-core`, `ansible.posix` and the SSH
-  identity used by the inventories. It advertises tags (for example
-  `--tags eu,web`), claims matching jobs and reports the result.
-- The **hub** needs `HELIOS_RUNNER_TOKEN`. Each runner-mode application declares
-  `runner_tags` and an inventory source: a repo `inventory_path` (static file,
-  directory, dynamic script or inventory plugin config) or a hub-managed
-  inventory edited in Helios.
+- The **controller agent** needs `git`, `ansible-core`, `ansible.posix` and the
+  SSH identity used by the inventories.
+- The **application** declares an inventory source: a repo `inventory_path`
+  (static file, directory, dynamic script or inventory plugin config) or a
+  hub-managed inventory edited in Helios. With no inventory the same agent runs
+  the playbook locally.
 
-Runners are stateless workers: any runner with the required tags can take the
-next queued job, and jobs are requeued if a runner disappears. Start one or more
-processes per network segment; no leader election is required.
-
-```sh
-HELIOS_SERVER=https://hub.example.com \
-HELIOS_RUNNER_TOKEN='...' \
-HELIOS_RUNNER_TAGS=eu,web \
-HELIOS_RUNNER_SSH_KEY=/etc/helios/runner_id \
-helios-runner
-```
-
-See [Runners](docs/RUNNERS.md) and [Inventory](docs/INVENTORY.md) for the job
-lifecycle, tags, capacity and security. Runner mode v1 does not auto-heal or
-schedule drift checks; use the agent for those.
+Assignment is manual: assign the application to any agent in the same project.
+See [Inventory](docs/INVENTORY.md) for the formats and security model.
 
 **Large fleet?** Enable the hub's [repo snapshot cache](docs/INSTALL.md#repo-snapshot-cache)
 so agents download one immutable tarball per commit instead of cloning the same
@@ -101,11 +87,9 @@ git automatically if the cache is unavailable.
 
 In the UI, open **Applications → New application**. Enter the Git repository
 that contains your Ansible playbook, the branch or tag, and the playbook path
-(for example `site.yml`). For agent mode, assign it to instances and click
-**Check** (or wait for the first sync). For runner mode, choose
-`runner_tags` and an inventory source: the repository `inventory_path`, or
-**Helios** to edit groups and hosts directly in the application page, then click
-**Run** to queue a job.
+(for example `site.yml`). Add an inventory source to run over SSH, or leave it
+empty to run locally on the agent. Assign the application to one or more agents
+and click **Check** (or wait for the first sync).
 
 ### Something went wrong?
 
@@ -128,7 +112,7 @@ Developer setup, source builds and the demo: [docs/DEVELOPMENT.md](docs/DEVELOPM
 ┌─────────────── EC2 / host ───────────────┐      ┌─────────── central hub ───────────┐
 │                                           │      │                                       │
 │  helios-agent (Go)                    │      │  helios-server (Go + SQLite/Postgres)
-│   ├─ poll → POST /agent/checkin  ────────┼─────▶│  ├─ instances / tokens / auth        │
+│   ├─ poll → POST /agent/checkin  ────────┼─────▶│  ├─ agents / tokens / auth        │
 │   ├─ git clone/fetch repo[rev]            │      │  ├─ applications, assignments      │
 │   ├─ ansible-playbook --check  (drift)    │      │  ├─ runs history + drift state      │
 │   ├─ autoheal/apply on demand ────────────┼─────▶│  └─ commands (Sync/Check)           │
@@ -149,7 +133,7 @@ Developer setup, source builds and the demo: [docs/DEVELOPMENT.md](docs/DEVELOPM
   then re-checks to confirm convergence — like ArgoCD `selfHeal`.
 - **Sync / Check commands**: an operator clicks a button in the UI; the server
   persists a command the agent claims on its next poll and executes.
-- **Multi-app**: an instance can be bound to several applications, each with its
+- **Multi-app**: an agent can be bound to several applications, each with its
   own repo/branch/path/vars and drift state.
 
 ## Operations
@@ -181,7 +165,7 @@ prevents autoheal from firing on cosmetic tasks. Checks are still recorded.
 
 ### Rollback (pinned revisions)
 
-Every run carries the commit it ran. In the instance run history, **Rollback**
+Every run carries the commit it ran. In the agent run history, **Rollback**
 sets a per-assignment `target_revision` to that commit and queues an apply; the
 agent simply sees a different `branch` at checkin, so no agent upgrade is
 needed. While pinned, the UI shows a `pinned @sha` badge and a **Track branch**
@@ -222,12 +206,12 @@ red banner is shown on every page while it is active.
   `HELIOS_RETENTION_INTERVAL` (`0` disables a TTL). The Settings page shows the
   last pass and deleted counts.
 - **Live updates**: `GET /api/v1/events` is a server-sent event stream; the UI
-  refreshes Instances, Applications, Overview and World map on run/command
+  refreshes Agents, Applications, Overview and World map on run/command
   events, with polling retained as a fallback.
 - **Metrics**: `GET /metrics` exposes Prometheus text with
-  `helios_runs_total{instance,app,mode,status}`,
+  `helios_runs_total{agent,app,mode,status}`,
   `helios_commands_total{status}`,
-  `helios_agent_checkins_total{instance}`,
+  `helios_agent_checkins_total{agent}`,
   `helios_sync_frozen_total{app}` and `helios_build_info`. No client
   library dependency.
 - **Audit**: every mutating operator API call (POST/PUT/PATCH/DELETE) is stored
@@ -238,14 +222,14 @@ red banner is shown on every page while it is active.
 
 ### Projects and project-scoped RBAC
 
-Projects group applications and instances and can restrict the git repositories
+Projects group applications and agents and can restrict the git repositories
 their applications may use (`repo_patterns`, newline-separated globs; empty =
-any). Applications and instances carry a `project` (empty = global/default), an
-application can only be assigned to an instance in the same project, and its
+any). Applications and agents carry a `project` (empty = global/default), an
+application can only be assigned to an agent in the same project, and its
 `repo_url` must match the project's patterns. Renaming a project cascades to its
-applications/instances. Regions are a separate operator-managed catalog used by
-the instance region dropdown, world map and filters; renaming a region cascades
-to instances already using it.
+applications/agents. Regions are a separate operator-managed catalog used by
+the agent region dropdown, world map and filters; renaming a region cascades
+to agents already using it.
 
 RBAC rules may scope an operation to a project through the rule object:
 
@@ -253,7 +237,7 @@ RBAC rules may scope an operation to a project through the rule object:
 policies:
   - "p, role:dev, applications, get, finance"
   - "p, role:dev, applications, update, finance"
-  - "p, role:dev, instances, get, finance"
+  - "p, role:dev, agents, get, finance"
   - "p, role:dev, commands, create, finance"
 ```
 
@@ -270,7 +254,7 @@ Helios can reconcile its own control-plane objects from one or more Git config
 repositories. This is **opt-in**: with no config repository configured, the API
 and UI behave exactly as before. Supported manifests are `Project`,
 `Repository`, `Application` and `Assignment` (`apiVersion:
-helios.dev/v1alpha1`). Instances still register through the normal agent token
+helios.dev/v1alpha1`). Agents still register through the normal agent token
 flow and are referenced by ID in assignments.
 
 ```yaml
@@ -327,18 +311,18 @@ minutes and another replica takes over. See
   implementation is shared, with `?`→`$n` rebinding and `RETURNING id`
   inserts). Time columns are stored as RFC3339 TEXT on both backends.
   Environment override: `HELIOS_DB`. History is kept per
-  `(instance, app, mode)`. Operator sessions and coordination leases live in
+  `(agent, app, mode)`. Operator sessions and coordination leases live in
   the same database, so multiple stateless server replicas can share one
   PostgreSQL. An optional reconciler polls Git config repositories and applies
   `Project`/`Repository`/`Application`/`Assignment` manifests when GitOps is
   enabled.
 - **`agent/`** — Go. Config via YAML or `HELIOS_*` env vars; resolves the AWS
-  instance-id via IMDSv2 (falls back to a local fingerprint on non-EC2),
+  agent-id via IMDSv2 (falls back to a local fingerprint on non-EC2),
   keeps per-app local repo mirrors under `state_dir`, runs
   `ansible-playbook --check/apply` with `ANSIBLE_STDOUT_CALLBACK=json`
   (`ansible.posix` collection) and parses changed tasks into a diff view.
-- **`ui/`** — React + Vite. Fleet Overview, Instances (cards/list/tree with bulk
-  check/apply), instance detail (per-app drift tasks, output, run history),
+- **`ui/`** — React + Vite. Fleet Overview, Agents (cards/list/tree with bulk
+  check/apply), agent detail (per-app drift tasks, output, run history),
   applications, repositories and Settings. Operator sign-in screen (SSO + local
   admin), permission-aware controls and live updates over SSE.
 - **`examples/playbooks/demo/`** — the demo app (ensures a marker file, so drift
@@ -346,7 +330,7 @@ minutes and another replica takes over. See
 
 ## API surface
 
-Operator/UI (below). Agent endpoints are authenticated with a per-instance
+Operator/UI (below). Agent endpoints are authenticated with a per-agent
 bearer token (only a SHA-256 hash is stored server-side).
 
 ```
@@ -356,18 +340,18 @@ GET    /api/v1/auth/login                 # → OIDC provider (PKCE), sets state
 GET    /api/v1/auth/callback              # OIDC callback → session cookie (helios_sess)
 GET    /api/v1/auth/logout
 GET    /api/v1/auth/me                    # identity + effective permissions (RBAC)
-GET    /api/v1/instances                          # dashboard list (with per-app latest runs)
-POST   /api/v1/instances          {name, project} # register → {instance, token} (token shown once)
-GET    /api/v1/instances/{id}
-PUT    /api/v1/instances/{id}      {name, project}   # rename / move project
-DELETE /api/v1/instances/{id}
-POST   /api/v1/instances/{id}/assign   {app_id}
-DELETE /api/v1/instances/{id}/assign/{appId}
-PUT    /api/v1/instances/{id}/assign/{appId}/autoheal   # {enabled} or {inherit} → per-assignment auto-sync override
-PUT    /api/v1/instances/{id}/assign/{appId}/revision   # {revision: "<sha>" | ""} — rollback pin / track branch
-POST   /api/v1/instances/{id}/{action}   {app_id}    # action ∈ check|apply — create a command
-POST   /api/v1/bulk/commands      {action, instance_ids} # check/apply every assignment on each host
-GET    /api/v1/instances/{id}/runs?mode=&limit=
+GET    /api/v1/agents                          # dashboard list (with per-app latest runs)
+POST   /api/v1/agents          {name, project} # register → {agent, token} (token shown once)
+GET    /api/v1/agents/{id}
+PUT    /api/v1/agents/{id}      {name, project}   # rename / move project
+DELETE /api/v1/agents/{id}
+POST   /api/v1/agents/{id}/assign   {app_id}
+DELETE /api/v1/agents/{id}/assign/{appId}
+PUT    /api/v1/agents/{id}/assign/{appId}/autoheal   # {enabled} or {inherit} → per-assignment auto-sync override
+PUT    /api/v1/agents/{id}/assign/{appId}/revision   # {revision: "<sha>" | ""} — rollback pin / track branch
+POST   /api/v1/agents/{id}/{action}   {app_id}    # action ∈ check|apply — create a command
+POST   /api/v1/bulk/commands      {action, agent_ids} # check/apply every assignment on each host
+GET    /api/v1/agents/{id}/runs?mode=&limit=
 GET    /api/v1/runs/{runId}/log       # run detail: output (json raw), output_text (readable), diff, resources
 GET    /api/v1/events                 # SSE change stream (run, command)
 GET    /api/v1/settings               # effective non-secret runtime configuration
@@ -389,7 +373,7 @@ POST   /api/v1/projects          {name, repo_patterns}
 PUT    /api/v1/projects/{projectId}
 DELETE /api/v1/projects/{projectId}
 
-GET    /api/v1/regions           # region catalog for instance forms
+GET    /api/v1/regions           # region catalog for agent forms
 POST   /api/v1/regions           {name, description}
 PUT    /api/v1/regions/{regionId}
 DELETE /api/v1/regions/{regionId}
@@ -422,18 +406,18 @@ POST   /api/v1/agent/commands/{cmdId}/result          (Bearer) command completio
 # Application variables (defaults ≈ group_vars) & per-host overrides (≈ host_vars)
 GET    /api/v1/applications/{appId}/variables         # list — secrets redacted to "********"
 PUT    /api/v1/applications/{appId}/variables         # {items:[{key,value,is_secret}]} full-replace
-GET    /api/v1/instances/{id}/assign/{appId}/variables
-PUT    /api/v1/instances/{id}/assign/{appId}/variables
+GET    /api/v1/agents/{id}/assign/{appId}/variables
+PUT    /api/v1/agents/{id}/assign/{appId}/variables
 ```
 
-Both `GET /api/v1/instances` and `GET /api/v1/instances/{id}/runs` are paginated
+Both `GET /api/v1/agents` and `GET /api/v1/agents/{id}/runs` are paginated
 via `?limit=` (default 20 / 50, max 500) and `?offset=`. They return an
 envelope: `{items, total, limit, offset}` so the UI can render Prev/Next.
 
 ### UI
 
-- **Applications and Instances**: switchable **Topology / Cards / List**
-  views, topology by default. The topology is a live hub → instances →
+- **Applications and Agents**: switchable **Topology / Cards / List**
+  views, topology by default. The topology is a live hub → agents →
   applications map with SVG assignment edges colored by drift state and
   expand/collapse of long app lists.
 - **List view**: ArgoCD-like status icon (green check = a `--check` would
@@ -446,11 +430,11 @@ envelope: `{items, total, limit, offset}` so the UI can render Prev/Next.
 - **Run log modal**: switchable views — **text** (readable PLAY/TASK/recap,
   default), **diff**, **json** (raw callback doc) and **resources** (the list
   of deployed endpoints, e.g. `file /tmp/…/state.txt`, `copy …`).
-- **Instance detail**: per-app drift tasks + icon, run history (**paginated
+- **Agent detail**: per-app drift tasks + icon, run history (**paginated
   Prev/Next**) with Diff/Logs per run, and the same auto-sync toggle.
 - **Variables / Secrets**: per-application key/value defaults (≈ `group_vars`)
   edited from the Applications list, **plus per-host overrides** (≈ `host_vars`)
-  edited from the Instances row or instance detail (« Vars » / « Host vars »).
+  edited from the Agents row or agent detail (« Vars » / « Host vars »).
   The server merges legacy `vars` < app defaults < host overrides and hands the
   merged map to `ansible-playbook -e <json>` on every check/apply, so values feed
   straight into Jinja2 templates (e.g. an `app_name` var re-renders a `template:`
@@ -465,7 +449,7 @@ envelope: `{items, total, limit, offset}` so the UI can render Prev/Next.
   summary, changed tasks and commit**) is **not stored** — the run history only
   shows state transitions and operator-triggered (`command`) runs. The wall-clock
   freshness of the check is kept in the per-assignment **`last_check_at`** field,
-  exposed on each app in `GET /api/v1/instances` and shown in the UI (Last check).
+  exposed on each app in `GET /api/v1/agents` and shown in the UI (Last check).
 - **Auto-sync override**: `autoheal_set:true` in the API means the value is an
   explicit override; otherwise it inherits the application default. `{inherit}`
   on the toggle endpoint clears the override.
@@ -512,8 +496,8 @@ Built-in roles always exist: `role:admin` (every action on every resource) and
 project-scoped rule never matches the global scope. Rules are a union (no deny
 lists). Unauthenticated → `401`; unprivileged → `403`.
 
-Route map (what each permission unlocks in the UI): `instances.get` list/detail,
-`instances.create` register, `instances.update` assign/unassign/auto-sync,
+Route map (what each permission unlocks in the UI): `agents.get` list/detail,
+`agents.create` register, `agents.update` assign/unassign/auto-sync,
 `commands.create` Sync/Check and bulk actions, `runs.get` logs/diffs, plus the
 natural `applications.*`, `repositories.*`, `projects.*`, `regions.*`,
 `configrepos.*`, `windows.*`, `audit.get`, `settings.get` and `events.get`
@@ -548,7 +532,7 @@ checklist: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Deploy agents (any Linux host)
 
-1. In the hub UI, open **Instances → Register instance** and copy the token
+1. In the hub UI, open **Agents → Register agent** and copy the token
    (shown once).
 2. On the managed host, run:
 
@@ -556,13 +540,13 @@ checklist: [docs/INSTALL.md](docs/INSTALL.md).
    curl -fsSL https://github.com/SlimaineB/helios/releases/latest/download/install.sh \
      | sudo sh -s -- agent \
          --server https://hub.example.com \
-         --token '<instance-token>'
+         --token '<agent-token>'
    ```
 
 3. Create the application (repo URL, revision, playbook path) and assign it to
-   the instance.
+   the agent.
 4. Optional: use `deploy/ec2-user-data.yaml` for EC2 cloud-init, or
-   `deploy/terraform/agent/` to manage instances as code.
+   `deploy/terraform/agent/` to manage agents as code.
 
 The installer auto-detects apt/dnf/yum/zypper, installs `git`, `ansible-core`
 and `ansible.posix`, writes `/etc/helios/agent.yaml`, and starts
@@ -584,7 +568,7 @@ GitOps scratch state: `HELIOS_GITOPS_STATE_DIR` (default `/tmp/helios-gitops`).
 ```yaml
 server: http://hub:8080
 token: <bootstrap token>
-instance_id: ""            # empty → auto (EC2 metadata / local fingerprint)
+agent_id: ""            # empty → auto (EC2 metadata / local fingerprint)
 state_dir: /var/lib/helios
 poll_interval: 30s        # fallback cadence; hub Settings → Scanning overrides it
 jitter_percent: 20        # spread checks/heartbeats by ±20% (0 disables)
@@ -601,7 +585,7 @@ their next checkin. `jitter_percent` (env
 `HELIOS_JITTER_PERCENT`, default `20`, max `50`) spreads checks and heartbeats
 so a fleet provisioned together does not stampede the hub. `max_concurrent_apps`
 (env `HELIOS_MAX_CONCURRENT_APPS`, default `4`) bounds parallel reconciliations
-per pass. Raise it on hosts with spare CPU; lower it on small instances, since
+per pass. Raise it on hosts with spare CPU; lower it on small agents, since
 each Ansible run is a separate process.
 
 ## Documentation

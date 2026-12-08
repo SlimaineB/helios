@@ -16,7 +16,7 @@ func TestSettingsReportsRuntimeAndRetention(t *testing.T) {
 	s, _ := newTestServer(t)
 	s.SetSettings(ServerSettings{
 		Version: "test-v1", Store: "sqlite", BaseURL: "http://hub.test",
-		SecretKey: true, RepoCache: true, RunnerEnabled: true, GitOps: true,
+		SecretKey: true, RepoCache: true, GitOps: true,
 	})
 	s.SetRetention(retention.New(s.store, s.log, retention.Config{
 		Runs: 90 * 24 * time.Hour, Commands: 30 * 24 * time.Hour, Audit: 365 * 24 * time.Hour,
@@ -42,7 +42,7 @@ func TestSettingsReportsRuntimeAndRetention(t *testing.T) {
 	if got.Retention.RunsSeconds != int64((90*24*time.Hour)/time.Second) {
 		t.Fatalf("runs_seconds = %d", got.Retention.RunsSeconds)
 	}
-	if !got.Features.RepoCache || !got.Features.Runner || !got.Features.GitOps || !got.Features.Events {
+	if !got.Features.RepoCache || !got.Features.GitOps || !got.Features.Events {
 		t.Fatalf("features = %+v", got.Features)
 	}
 }

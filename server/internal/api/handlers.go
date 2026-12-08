@@ -51,14 +51,11 @@ type Server struct {
 	notifier      *notify.Notifier
 	downloadsDir  string
 	reconciler    *reconciler.Reconciler
-	// Runners authenticate with a shared bearer token and claim tagged jobs
-	// for runner-mode applications.
-	runnerTokenHash string
-	repoCache       *repocache.Cache
-	settings        ServerSettings
-	retention       *retention.Manager
-	events          *eventHub
-	authLimiter     *ratelimit.Limiter
+	repoCache     *repocache.Cache
+	settings      ServerSettings
+	retention     *retention.Manager
+	events        *eventHub
+	authLimiter   *ratelimit.Limiter
 	// trustProxy makes the server derive client IPs from X-Forwarded-For /
 	// X-Real-IP. Only enable it when a trusted reverse proxy always overwrites
 	// those headers, otherwise they can be spoofed to dodge rate limits.
@@ -81,15 +78,6 @@ func (s *Server) SetRetention(m *retention.Manager) { s.retention = m }
 
 // SetReconciler enables the optional GitOps controller endpoints.
 func (s *Server) SetReconciler(r *reconciler.Reconciler) { s.reconciler = r }
-
-// SetRunnerToken enables the agentless runner API. An empty token disables it.
-func (s *Server) SetRunnerToken(token string) {
-	if token == "" {
-		s.runnerTokenHash = ""
-		return
-	}
-	s.runnerTokenHash = auth.Hash(token)
-}
 
 // Close cancels background GitOps work and waits for it to release leases
 // before the caller closes the database.
@@ -182,7 +170,7 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-func genInstanceID() string {
+func genAgentID() string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	return "ins-" + hex.EncodeToString(b)
@@ -259,12 +247,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "time": time.Now().UTC().Format(time.RFC3339)})
 }
 
-// ---- instances (operator) ----
+// ---- agents (operator) ----
 
-func (s *Server) handleListInstances(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	limit, offset := paginate(r, 20)
-	all, scopes := s.visibleProjects(r, "instances", "get")
-	f := model.InstanceListFilter{
+	all, scopes := s.visibleProjects(r, "agents", "get")
+	f := model.AgentListFilter{
 		AllProjects:    all,
 		Projects:       scopes,
 		Query:          strings.TrimSpace(r.URL.Query().Get("q")),
@@ -291,12 +279,12 @@ func (s *Server) handleListInstances(w http.ResponseWriter, r *http.Request) {
 			f.AppIDs = append(f.AppIDs, id)
 		}
 	}
-	total, err := s.store.CountInstancesFiltered(r.Context(), f)
+	total, err := s.store.CountAgentsFiltered(r.Context(), f)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	insts, err := s.store.ListInstancesFiltered(r.Context(), f)
+	insts, err := s.store.ListAgentsFiltered(r.Context(), f)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -305,7 +293,7 @@ func (s *Server) handleListInstances(w http.ResponseWriter, r *http.Request) {
 	apps := map[string][]AppStatus{}
 	if !compact {
 		windows, _ := s.store.ListSyncWindows(r.Context())
-		apps, err = s.appsForInstances(r.Context(), insts, windows)
+		apps, err = s.appsForAgents(r.Context(), insts, windows)
 		if err != nil {
 			s.internalError(w, r, err)
 			return
@@ -315,9 +303,9 @@ func (s *Server) handleListInstances(w http.ResponseWriter, r *http.Request) {
 	if appFilter == 0 && len(f.AppIDs) > 0 {
 		appFilter = f.AppIDs[0]
 	}
-	out := make([]InstanceWithApps, 0, len(insts))
+	out := make([]AgentWithApps, 0, len(insts))
 	for _, inst := range insts {
-		inst = s.decorateInstance(inst)
+		inst = s.decorateAgent(inst)
 		as := apps[inst.ID]
 		if as == nil {
 			as = []AppStatus{}
@@ -331,31 +319,31 @@ func (s *Server) handleListInstances(w http.ResponseWriter, r *http.Request) {
 			}
 			as = filtered
 		}
-		out = append(out, InstanceWithApps{Instance: inst, Apps: as})
+		out = append(out, AgentWithApps{Agent: inst, Apps: as})
 	}
-	facets := model.InstanceFacets{Projects: []string{}, Tags: []string{}, Apps: []model.AppRef{}}
+	facets := model.AgentFacets{Projects: []string{}, Tags: []string{}, Apps: []model.AppRef{}}
 	if r.URL.Query().Get("facets") == "1" {
-		facets, err = s.store.InstanceFacets(r.Context(), all, scopes)
+		facets, err = s.store.AgentFacets(r.Context(), all, scopes)
 		if err != nil {
 			s.internalError(w, r, err)
 			return
 		}
 	}
-	stats := model.InstanceListStats{}
+	stats := model.AgentListStats{}
 	if r.URL.Query().Get("stats") == "1" {
-		stats, err = s.store.InstanceListStats(r.Context(), f)
+		stats, err = s.store.AgentListStats(r.Context(), f)
 		if err != nil {
 			s.internalError(w, r, err)
 			return
 		}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Items  []InstanceWithApps      `json:"items"`
-		Total  int                     `json:"total"`
-		Limit  int                     `json:"limit"`
-		Offset int                     `json:"offset"`
-		Facets model.InstanceFacets    `json:"facets"`
-		Stats  model.InstanceListStats `json:"stats"`
+		Items  []AgentWithApps      `json:"items"`
+		Total  int                  `json:"total"`
+		Limit  int                  `json:"limit"`
+		Offset int                  `json:"offset"`
+		Facets model.AgentFacets    `json:"facets"`
+		Stats  model.AgentListStats `json:"stats"`
 	}{Items: out, Total: total, Limit: limit, Offset: offset, Facets: facets, Stats: stats})
 }
 
@@ -370,8 +358,8 @@ func containsInt64(ids []int64, id int64) bool {
 
 // DriftRow is one drifting or stuck assignment hydrated for the drift page.
 type DriftRow struct {
-	Instance model.Instance `json:"instance"`
-	App      AppStatus      `json:"app"`
+	Agent model.Agent `json:"agent"`
+	App   AppStatus   `json:"app"`
 }
 
 func (s *Server) handleApplicationStats(w http.ResponseWriter, r *http.Request) {
@@ -388,7 +376,7 @@ func (s *Server) handleApplicationStats(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleListDrift(w http.ResponseWriter, r *http.Request) {
 	limit, offset := paginate(r, 50)
-	all, scopes := s.visibleProjects(r, "instances", "get")
+	all, scopes := s.visibleProjects(r, "agents", "get")
 	f := model.AssignmentFilter{
 		AllProjects: all,
 		Projects:    scopes,
@@ -419,28 +407,28 @@ func (s *Server) handleListDrift(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	instanceIDs := make([]string, 0, len(keys))
+	agentIDs := make([]string, 0, len(keys))
 	seen := map[string]bool{}
 	for _, key := range keys {
-		if !seen[key.InstanceID] {
-			seen[key.InstanceID] = true
-			instanceIDs = append(instanceIDs, key.InstanceID)
+		if !seen[key.AgentID] {
+			seen[key.AgentID] = true
+			agentIDs = append(agentIDs, key.AgentID)
 		}
 	}
-	insts, err := s.store.InstancesByIDs(r.Context(), instanceIDs)
+	insts, err := s.store.AgentsByIDs(r.Context(), agentIDs)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
 	windows, _ := s.store.ListSyncWindows(r.Context())
-	statuses, err := s.appsForInstances(r.Context(), insts, windows)
+	statuses, err := s.appsForAgents(r.Context(), insts, windows)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	instByID := make(map[string]model.Instance, len(insts))
+	instByID := make(map[string]model.Agent, len(insts))
 	for _, inst := range insts {
-		instByID[inst.ID] = s.decorateInstance(inst)
+		instByID[inst.ID] = s.decorateAgent(inst)
 	}
 	statusByKey := map[string]AppStatus{}
 	for instID, list := range statuses {
@@ -450,15 +438,15 @@ func (s *Server) handleListDrift(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]DriftRow, 0, len(keys))
 	for _, key := range keys {
-		inst, ok := instByID[key.InstanceID]
+		inst, ok := instByID[key.AgentID]
 		if !ok {
 			continue
 		}
-		status, ok := statusByKey[key.InstanceID+"/"+strconv.FormatInt(key.AppID, 10)]
+		status, ok := statusByKey[key.AgentID+"/"+strconv.FormatInt(key.AppID, 10)]
 		if !ok {
 			continue
 		}
-		rows = append(rows, DriftRow{Instance: inst, App: status})
+		rows = append(rows, DriftRow{Agent: inst, App: status})
 	}
 	facets := model.AssignmentFacets{Projects: []string{}, Apps: []model.AppRef{}}
 	if r.URL.Query().Get("facets") == "1" {
@@ -483,9 +471,9 @@ const overviewRecentLimit = 9
 // handleOverview returns the dashboard's aggregate view in a bounded number of
 // queries, so opening the overview does not page through the entire fleet.
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
-	all, scopes := s.visibleProjects(r, "instances", "get")
+	all, scopes := s.visibleProjects(r, "agents", "get")
 	now := time.Now().UTC()
-	stats, err := s.store.InstanceOverviewStats(r.Context(), all, scopes, now)
+	stats, err := s.store.AgentOverviewStats(r.Context(), all, scopes, now)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -496,21 +484,21 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	instanceIDs := make([]string, 0, len(runs))
+	agentIDs := make([]string, 0, len(runs))
 	appIDs := make([]int64, 0, len(runs))
 	seenID := map[string]bool{}
 	seenApp := map[int64]bool{}
 	for _, run := range runs {
-		if !seenID[run.InstanceID] {
-			seenID[run.InstanceID] = true
-			instanceIDs = append(instanceIDs, run.InstanceID)
+		if !seenID[run.AgentID] {
+			seenID[run.AgentID] = true
+			agentIDs = append(agentIDs, run.AgentID)
 		}
 		if !seenApp[run.AppID] {
 			seenApp[run.AppID] = true
 			appIDs = append(appIDs, run.AppID)
 		}
 	}
-	insts, err := s.store.InstancesByIDs(r.Context(), instanceIDs)
+	insts, err := s.store.AgentsByIDs(r.Context(), agentIDs)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -520,9 +508,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	instByID := make(map[string]model.Instance, len(insts))
+	instByID := make(map[string]model.Agent, len(insts))
 	for _, inst := range insts {
-		instByID[inst.ID] = s.decorateInstance(inst)
+		instByID[inst.ID] = s.decorateAgent(inst)
 	}
 	appByID := make(map[int64]model.Application, len(applications))
 	for _, app := range applications {
@@ -531,7 +519,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	recent := []model.OverviewRecent{}
 	seenAssignment := map[string]bool{}
 	for _, run := range runs {
-		inst, ok := instByID[run.InstanceID]
+		inst, ok := instByID[run.AgentID]
 		if !ok {
 			continue
 		}
@@ -539,13 +527,13 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		key := run.InstanceID + "/" + strconv.FormatInt(run.AppID, 10)
+		key := run.AgentID + "/" + strconv.FormatInt(run.AppID, 10)
 		if seenAssignment[key] {
 			continue
 		}
 		seenAssignment[key] = true
 		recent = append(recent, model.OverviewRecent{
-			Instance:    inst,
+			Agent:       inst,
 			Application: model.AppRef{ID: app.ID, Name: app.Name},
 			Run:         run,
 		})
@@ -554,7 +542,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	base := model.InstanceListFilter{AllProjects: all, Projects: scopes, Now: now}
+	base := model.AgentListFilter{AllProjects: all, Projects: scopes, Now: now}
 	attention, err := s.overviewAttention(r.Context(), base)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -567,22 +555,22 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}{Stats: stats, Recent: recent, Attention: attention})
 }
 
-func (s *Server) overviewAttention(ctx context.Context, base model.InstanceListFilter) ([]model.AttentionItem, error) {
+func (s *Server) overviewAttention(ctx context.Context, base model.AgentListFilter) ([]model.AttentionItem, error) {
 	out := []model.AttentionItem{}
 	offline := base
 	offline.State = model.StateOffline
 	offline.RecentFirst = true
 	offline.Limit = 30
-	offlineInsts, err := s.store.ListInstancesFiltered(ctx, offline)
+	offlineInsts, err := s.store.ListAgentsFiltered(ctx, offline)
 	if err != nil {
 		return nil, err
 	}
 	for _, inst := range offlineInsts {
-		out = append(out, model.AttentionItem{Kind: model.StateOffline, Instance: s.decorateInstance(inst), At: inst.LastSeen})
+		out = append(out, model.AttentionItem{Kind: model.StateOffline, Agent: s.decorateAgent(inst), At: inst.LastSeen})
 	}
 
-	issueByID := map[string]model.Instance{}
-	for _, filter := range []model.InstanceListFilter{
+	issueByID := map[string]model.Agent{}
+	for _, filter := range []model.AgentListFilter{
 		{State: model.StateError, RecentFirst: true, Limit: 30},
 		{State: model.StateDrift, RecentFirst: true, Limit: 30},
 		{StuckOnly: true, RecentFirst: true, Limit: 30},
@@ -590,7 +578,7 @@ func (s *Server) overviewAttention(ctx context.Context, base model.InstanceListF
 		filter.AllProjects = base.AllProjects
 		filter.Projects = base.Projects
 		filter.Now = base.Now
-		list, err := s.store.ListInstancesFiltered(ctx, filter)
+		list, err := s.store.ListAgentsFiltered(ctx, filter)
 		if err != nil {
 			return nil, err
 		}
@@ -598,19 +586,19 @@ func (s *Server) overviewAttention(ctx context.Context, base model.InstanceListF
 			issueByID[inst.ID] = inst
 		}
 	}
-	issueInsts := make([]model.Instance, 0, len(issueByID))
+	issueInsts := make([]model.Agent, 0, len(issueByID))
 	for _, inst := range issueByID {
 		issueInsts = append(issueInsts, inst)
 	}
 	if len(issueInsts) > 0 {
 		windows, _ := s.store.ListSyncWindows(ctx)
-		statuses, err := s.appsForInstances(ctx, issueInsts, windows)
+		statuses, err := s.appsForAgents(ctx, issueInsts, windows)
 		if err != nil {
 			return nil, err
 		}
 		seen := map[string]bool{}
 		for _, inst := range issueInsts {
-			inst = s.decorateInstance(inst)
+			inst = s.decorateAgent(inst)
 			if !inst.Online {
 				continue
 			}
@@ -636,7 +624,7 @@ func (s *Server) overviewAttention(ctx context.Context, base model.InstanceListF
 				}
 				seen[key] = true
 				app := model.AppRef{ID: status.Application.ID, Name: status.Application.Name}
-				out = append(out, model.AttentionItem{Kind: kind, Instance: inst, Application: &app, At: at})
+				out = append(out, model.AttentionItem{Kind: kind, Agent: inst, Application: &app, At: at})
 			}
 		}
 	}
@@ -655,13 +643,13 @@ func (s *Server) overviewAttention(ctx context.Context, base model.InstanceListF
 	return out, nil
 }
 
-type instanceRunKey struct {
-	instanceID string
-	appID      int64
-	mode       string
+type agentRunKey struct {
+	agentID string
+	appID   int64
+	mode    string
 }
 
-func (s *Server) appsForInstances(ctx context.Context, insts []model.Instance, windows []model.SyncWindow) (map[string][]AppStatus, error) {
+func (s *Server) appsForAgents(ctx context.Context, insts []model.Agent, windows []model.SyncWindow) (map[string][]AppStatus, error) {
 	out := map[string][]AppStatus{}
 	if len(insts) == 0 {
 		return out, nil
@@ -678,17 +666,17 @@ func (s *Server) appsForInstances(ctx context.Context, insts []model.Instance, w
 	if err != nil {
 		return nil, err
 	}
-	latest := make(map[instanceRunKey]model.Run, len(runs))
+	latest := make(map[agentRunKey]model.Run, len(runs))
 	for _, run := range runs {
-		latest[instanceRunKey{instanceID: run.InstanceID, appID: run.AppID, mode: run.Mode}] = run
+		latest[agentRunKey{agentID: run.AgentID, appID: run.AppID, mode: run.Mode}] = run
 	}
-	hosts := make(map[string]model.Instance, len(insts))
+	hosts := make(map[string]model.Agent, len(insts))
 	for _, inst := range insts {
 		hosts[inst.ID] = inst
 	}
 	now := time.Now()
 	for _, row := range assignments {
-		inst, ok := hosts[row.Assignment.InstanceID]
+		inst, ok := hosts[row.Assignment.AgentID]
 		if !ok {
 			continue
 		}
@@ -707,11 +695,11 @@ func (s *Server) appsForInstances(ctx context.Context, insts []model.Instance, w
 		if a.AutoHeal != nil {
 			as.AutoHealSet = true
 		}
-		if check, ok := latest[instanceRunKey{instanceID: inst.ID, appID: a.AppID, mode: "check"}]; ok {
+		if check, ok := latest[agentRunKey{agentID: inst.ID, appID: a.AppID, mode: "check"}]; ok {
 			as.LatestCheck = check
 			as.HasCheck = true
 		}
-		if apply, ok := latest[instanceRunKey{instanceID: inst.ID, appID: a.AppID, mode: "apply"}]; ok {
+		if apply, ok := latest[agentRunKey{agentID: inst.ID, appID: a.AppID, mode: "apply"}]; ok {
 			as.LatestApply = apply
 		}
 		out[inst.ID] = append(out[inst.ID], as)
@@ -736,13 +724,13 @@ func effectiveAutoHeal(hostAutoHeal bool, app model.Application, a model.Assignm
 }
 
 const (
-	maxInstanceTags    = 64
-	maxInstanceTagSize = 64
+	maxAgentTags    = 64
+	maxAgentTagSize = 64
 )
 
-// normalizeInstanceTags trims, de-duplicates (case-insensitively) and caps
+// normalizeAgentTags trims, de-duplicates (case-insensitively) and caps
 // operator labels before they are persisted.
-func normalizeInstanceTags(in []string) []string {
+func normalizeAgentTags(in []string) []string {
 	out := make([]string, 0, len(in))
 	seen := make(map[string]struct{}, len(in))
 	for _, raw := range in {
@@ -750,8 +738,8 @@ func normalizeInstanceTags(in []string) []string {
 		if tag == "" {
 			continue
 		}
-		if r := []rune(tag); len(r) > maxInstanceTagSize {
-			tag = string(r[:maxInstanceTagSize])
+		if r := []rune(tag); len(r) > maxAgentTagSize {
+			tag = string(r[:maxAgentTagSize])
 		}
 		key := strings.ToLower(tag)
 		if _, ok := seen[key]; ok {
@@ -759,15 +747,15 @@ func normalizeInstanceTags(in []string) []string {
 		}
 		seen[key] = struct{}{}
 		out = append(out, tag)
-		if len(out) == maxInstanceTags {
+		if len(out) == maxAgentTags {
 			break
 		}
 	}
 	return out
 }
 
-// handleCreateInstance registers a new instance and returns its bootstrap token once.
-func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
+// handleCreateAgent registers a new agent and returns its bootstrap token once.
+func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name    string   `json:"name"`
 		Project string   `json:"project"`
@@ -784,8 +772,8 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Project = strings.TrimSpace(body.Project)
 	body.Region = strings.TrimSpace(body.Region)
-	body.Tags = normalizeInstanceTags(body.Tags)
-	if !s.requireObject(w, r, "instances.create", body.Project) {
+	body.Tags = normalizeAgentTags(body.Tags)
+	if !s.requireObject(w, r, "agents.create", body.Project) {
 		return
 	}
 	if msg, err := s.validateProjectOnly(r.Context(), body.Project); err != nil {
@@ -800,39 +788,38 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	inst, err := s.store.CreateInstance(r.Context(), model.Instance{
-		ID:            genInstanceID(),
-		Name:          body.Name,
-		Project:       body.Project,
-		Region:        body.Region,
-		Tags:          body.Tags,
-		ExecutionMode: model.ExecAgent,
-		TokenHash:     auth.Hash(token),
+	inst, err := s.store.CreateAgent(r.Context(), model.Agent{
+		ID:        genAgentID(),
+		Name:      body.Name,
+		Project:   body.Project,
+		Region:    body.Region,
+		Tags:      body.Tags,
+		TokenHash: auth.Hash(token),
 	})
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"instance": s.decorateInstance(inst), "token": token})
+	writeJSON(w, http.StatusCreated, map[string]any{"agent": s.decorateAgent(inst), "token": token})
 }
 
-func (s *Server) handleGetInstance(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetAgent(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(r, "id")
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "missing id")
 		return
 	}
-	inst, err := s.store.GetInstance(r.Context(), id)
+	inst, err := s.store.GetAgent(r.Context(), id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "instance not found")
+		writeErr(w, http.StatusNotFound, "agent not found")
 		return
 	}
-	if !s.requireObject(w, r, "instances.get", inst.Project) {
+	if !s.requireObject(w, r, "agents.get", inst.Project) {
 		return
 	}
-	inst = s.decorateInstance(inst)
+	inst = s.decorateAgent(inst)
 	windows, _ := s.store.ListSyncWindows(r.Context())
-	apps, err := s.appsForInstances(r.Context(), []model.Instance{inst}, windows)
+	apps, err := s.appsForAgents(r.Context(), []model.Agent{inst}, windows)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -841,30 +828,30 @@ func (s *Server) handleGetInstance(w http.ResponseWriter, r *http.Request) {
 	if as == nil {
 		as = []AppStatus{}
 	}
-	writeJSON(w, http.StatusOK, InstanceWithApps{Instance: inst, Apps: as})
+	writeJSON(w, http.StatusOK, AgentWithApps{Agent: inst, Apps: as})
 }
 
-func (s *Server) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	id, _ := idParam(r, "id")
-	inst, err := s.store.GetInstance(r.Context(), id)
+	inst, err := s.store.GetAgent(r.Context(), id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "instance not found")
+		writeErr(w, http.StatusNotFound, "agent not found")
 		return
 	}
-	if !s.requireObject(w, r, "instances.delete", inst.Project) {
+	if !s.requireObject(w, r, "agents.delete", inst.Project) {
 		return
 	}
-	if err := s.store.DeleteInstance(r.Context(), id); err != nil {
-		writeErr(w, http.StatusNotFound, "instance not found")
+	if err := s.store.DeleteAgent(r.Context(), id); err != nil {
+		writeErr(w, http.StatusNotFound, "agent not found")
 		return
 	}
 	ok200(w)
 }
 
-// handleUpdateInstance renames an instance or moves it to another project.
+// handleUpdateAgent renames an agent or moves it to another project.
 // Moving is refused while applications are assigned so project scoping stays
 // consistent; unassign them first.
-func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	id, _ := idParam(r, "id")
 	var body struct {
 		Name    string    `json:"name"`
@@ -881,12 +868,12 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "name is required")
 		return
 	}
-	inst, err := s.store.GetInstance(r.Context(), id)
+	inst, err := s.store.GetAgent(r.Context(), id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "instance not found")
+		writeErr(w, http.StatusNotFound, "agent not found")
 		return
 	}
-	if !s.requireObject(w, r, "instances.update", inst.Project) {
+	if !s.requireObject(w, r, "agents.update", inst.Project) {
 		return
 	}
 	project := inst.Project
@@ -899,10 +886,10 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	tags := inst.Tags
 	if body.Tags != nil {
-		tags = normalizeInstanceTags(*body.Tags)
+		tags = normalizeAgentTags(*body.Tags)
 	}
 	if project != inst.Project {
-		if !s.requireObject(w, r, "instances.update", project) {
+		if !s.requireObject(w, r, "agents.update", project) {
 			return
 		}
 		if msg, err := s.validateProjectOnly(r.Context(), project); err != nil {
@@ -918,11 +905,11 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(ass) > 0 {
-			writeErr(w, http.StatusConflict, "unassign applications before moving the instance to another project")
+			writeErr(w, http.StatusConflict, "unassign applications before moving the agent to another project")
 			return
 		}
 	}
-	if err := s.store.UpdateInstanceMeta(r.Context(), id, name, project, region, tags); err != nil {
+	if err := s.store.UpdateAgentMeta(r.Context(), id, name, project, region, tags); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
@@ -930,7 +917,7 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 	inst.Project = project
 	inst.Region = region
 	inst.Tags = tags
-	writeJSON(w, http.StatusOK, s.decorateInstance(inst))
+	writeJSON(w, http.StatusOK, s.decorateAgent(inst))
 }
 
 func (s *Server) handleAssign(w http.ResponseWriter, r *http.Request) {
@@ -942,9 +929,9 @@ func (s *Server) handleAssign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "app_id is required")
 		return
 	}
-	inst, err := s.store.GetInstance(r.Context(), id)
+	inst, err := s.store.GetAgent(r.Context(), id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "instance not found")
+		writeErr(w, http.StatusNotFound, "agent not found")
 		return
 	}
 	app, err := s.store.GetApplication(r.Context(), body.AppID)
@@ -952,18 +939,14 @@ func (s *Server) handleAssign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "application not found")
 		return
 	}
-	if !s.requireObject(w, r, "instances.update", inst.Project) {
+	if !s.requireObject(w, r, "agents.update", inst.Project) {
 		return
 	}
 	if !s.requireObject(w, r, "applications.get", app.Project) {
 		return
 	}
 	if app.Project != inst.Project {
-		writeErr(w, http.StatusConflict, "application and instance belong to different projects")
-		return
-	}
-	if app.ExecutionMode == model.ExecRunner {
-		writeErr(w, http.StatusConflict, "runner applications are executed by the runner fleet, not assigned to instances")
+		writeErr(w, http.StatusConflict, "application and agent belong to different projects")
 		return
 	}
 	if err := s.store.Assign(r.Context(), id, body.AppID); err != nil {
@@ -984,7 +967,7 @@ func (s *Server) handleUnassign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "missing app id")
 		return
 	}
-	if !s.requireInstanceScope(w, r, id, "instances.update") {
+	if !s.requireAgentScope(w, r, id, "agents.update") {
 		return
 	}
 	if err := s.store.Unassign(r.Context(), id, appID); err != nil {
@@ -1016,12 +999,12 @@ func (s *Server) handleSetRevision(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "revision must be a full or abbreviated git commit SHA")
 		return
 	}
-	if !s.requireInstanceScope(w, r, id, "instances.update") {
+	if !s.requireAgentScope(w, r, id, "agents.update") {
 		return
 	}
 	if _, err := s.store.GetAssignment(r.Context(), id, appID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeErr(w, http.StatusConflict, "instance is not bound to this application")
+			writeErr(w, http.StatusConflict, "agent is not bound to this application")
 			return
 		}
 		s.internalError(w, r, err)
@@ -1030,7 +1013,7 @@ func (s *Server) handleSetRevision(w http.ResponseWriter, r *http.Request) {
 	if rev != "" && s.frozen(r.Context(), appID) {
 		metrics.Frozen(appID)
 		s.notifyEvent(r.Context(), notify.Event{
-			Event: "sync_blocked", InstanceID: id, AppID: appID,
+			Event: "sync_blocked", AgentID: id, AppID: appID,
 			Mode: model.ActionApply, Message: "rollback frozen by a maintenance window",
 		})
 		writeErr(w, http.StatusConflict, "sync is locked globally or by a maintenance window")
@@ -1042,9 +1025,9 @@ func (s *Server) handleSetRevision(w http.ResponseWriter, r *http.Request) {
 	}
 	if rev != "" {
 		if _, err := s.store.CreateCommand(r.Context(), model.Command{
-			InstanceID: id,
-			AppID:      appID,
-			Action:     model.ActionApply,
+			AgentID: id,
+			AppID:   appID,
+			Action:  model.ActionApply,
 		}); err != nil {
 			s.internalError(w, r, err)
 			return
@@ -1053,7 +1036,7 @@ func (s *Server) handleSetRevision(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"target_revision": rev})
 }
 
-func (s *Server) handleCreateInstanceCommand(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateAgentCommand(w http.ResponseWriter, r *http.Request) {
 	id, _ := idParam(r, "id")
 	action := r.PathValue("action")
 	var body struct {
@@ -1067,10 +1050,10 @@ func (s *Server) handleCreateInstanceCommand(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadRequest, "action must be check|apply")
 		return
 	}
-	if !s.requireInstanceScope(w, r, id, "commands.create") {
+	if !s.requireAgentScope(w, r, id, "commands.create") {
 		return
 	}
-	// Reject sync commands for an app the instance isn't bound to.
+	// Reject sync commands for an app the agent isn't bound to.
 	ass, _ := s.store.ListAssignments(r.Context(), id)
 	bound := false
 	for _, a := range ass {
@@ -1080,22 +1063,22 @@ func (s *Server) handleCreateInstanceCommand(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	if !bound {
-		writeErr(w, http.StatusConflict, "instance is not bound to this application")
+		writeErr(w, http.StatusConflict, "agent is not bound to this application")
 		return
 	}
 	if action == model.ActionApply && s.frozen(r.Context(), body.AppID) {
 		metrics.Frozen(body.AppID)
 		s.notifyEvent(r.Context(), notify.Event{
-			Event: "sync_blocked", InstanceID: id, AppID: body.AppID,
+			Event: "sync_blocked", AgentID: id, AppID: body.AppID,
 			Mode: model.ActionApply, Message: "sync locked globally or by a maintenance window",
 		})
 		writeErr(w, http.StatusConflict, "sync is locked globally or by a maintenance window")
 		return
 	}
 	c, err := s.store.CreateCommand(r.Context(), model.Command{
-		InstanceID: id,
-		AppID:      body.AppID,
-		Action:     action,
+		AgentID: id,
+		AppID:   body.AppID,
+		Action:  action,
 	})
 	if err != nil {
 		s.internalError(w, r, err)
@@ -1104,13 +1087,76 @@ func (s *Server) handleCreateInstanceCommand(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusCreated, c)
 }
 
+// handleRunApplication enqueues a check/apply command on every agent assigned
+// to the application. With an inventory the assigned agent runs over SSH;
+// otherwise it runs the playbook locally on each managed host.
+func (s *Server) handleRunApplication(w http.ResponseWriter, r *http.Request) {
+	id, ok := appIDParam(r)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "missing app id")
+		return
+	}
+	var body struct {
+		Mode string `json:"mode"`
+	}
+	_ = readJSON(r, &body)
+	mode := strings.TrimSpace(body.Mode)
+	if mode == "" {
+		mode = model.ActionCheck
+	}
+	if mode != model.ActionCheck && mode != model.ActionApply {
+		writeErr(w, http.StatusBadRequest, "mode must be check|apply")
+		return
+	}
+	app, err := s.store.GetApplication(r.Context(), id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "application not found")
+		return
+	}
+	if !s.requireObject(w, r, "commands.create", app.Project) {
+		return
+	}
+	if mode == model.ActionApply && s.frozen(r.Context(), app.ID) {
+		metrics.Frozen(app.ID)
+		s.notifyEvent(r.Context(), notify.Event{
+			Event: "sync_blocked", AppID: app.ID,
+			Mode: model.ActionApply, Message: "sync locked globally or by a maintenance window",
+		})
+		writeErr(w, http.StatusConflict, "sync is locked globally or by a maintenance window")
+		return
+	}
+	assignments, err := s.store.AssignmentsForApp(r.Context(), app.ID)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if len(assignments) == 0 {
+		writeErr(w, http.StatusConflict, "application has no assigned agents")
+		return
+	}
+	cmds := make([]model.Command, 0, len(assignments))
+	for _, a := range assignments {
+		c, err := s.store.CreateCommand(r.Context(), model.Command{
+			AgentID: a.AgentID,
+			AppID:   app.ID,
+			Action:  mode,
+		})
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		cmds = append(cmds, c)
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"commands": cmds, "count": len(cmds)})
+}
+
 func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	id, _ := idParam(r, "id")
-	if !s.requireInstanceScope(w, r, id, "runs.get") {
+	if !s.requireAgentScope(w, r, id, "runs.get") {
 		return
 	}
 	limit, offset := paginate(r, 50)
-	f := model.RunFilter{InstanceID: id, Limit: limit, Offset: offset}
+	f := model.RunFilter{AgentID: id, Limit: limit, Offset: offset}
 	if v := r.URL.Query().Get("app_id"); v != "" {
 		f.AppID, _ = strconv.ParseInt(v, 10, 64)
 	}
@@ -1131,7 +1177,7 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleListApplicationRuns returns the revision history of an application
-// across every instance it is assigned to.
+// across every agent it is assigned to.
 func (s *Server) handleListApplicationRuns(w http.ResponseWriter, r *http.Request) {
 	id, ok := appIDParam(r)
 	if !ok {
@@ -1162,18 +1208,18 @@ func (s *Server) handleListApplicationRuns(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	// The history view only needs the revision metadata, not console output.
-	instanceIDs := make([]string, 0, len(runs))
+	agentIDs := make([]string, 0, len(runs))
 	seen := map[string]bool{}
 	for i := range runs {
 		runs[i].OutputTail = ""
 		runs[i].ChangedTasks = nil
 		runs[i].Summary = nil
-		if !seen[runs[i].InstanceID] {
-			seen[runs[i].InstanceID] = true
-			instanceIDs = append(instanceIDs, runs[i].InstanceID)
+		if !seen[runs[i].AgentID] {
+			seen[runs[i].AgentID] = true
+			agentIDs = append(agentIDs, runs[i].AgentID)
 		}
 	}
-	insts, err := s.store.InstancesByIDs(r.Context(), instanceIDs)
+	insts, err := s.store.AgentsByIDs(r.Context(), agentIDs)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -1183,12 +1229,12 @@ func (s *Server) handleListApplicationRuns(w http.ResponseWriter, r *http.Reques
 		names[inst.ID] = inst.Name
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Items         []model.Run       `json:"items"`
-		Total         int               `json:"total"`
-		Limit         int               `json:"limit"`
-		Offset        int               `json:"offset"`
-		InstanceNames map[string]string `json:"instance_names"`
-	}{Items: runs, Total: total, Limit: limit, Offset: offset, InstanceNames: names})
+		Items      []model.Run       `json:"items"`
+		Total      int               `json:"total"`
+		Limit      int               `json:"limit"`
+		Offset     int               `json:"offset"`
+		AgentNames map[string]string `json:"agent_names"`
+	}{Items: runs, Total: total, Limit: limit, Offset: offset, AgentNames: names})
 }
 
 func (s *Server) frozen(ctx context.Context, appID int64) bool {
@@ -1578,21 +1624,7 @@ func (s *Server) handleCreateApplication(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, "sync_interval must be 0 (inherit) or at least 10 seconds")
 		return
 	}
-	in.ExecutionMode = strings.TrimSpace(in.ExecutionMode)
-	if in.ExecutionMode == "" {
-		in.ExecutionMode = model.ExecAgent
-	}
-	if in.ExecutionMode != model.ExecAgent && in.ExecutionMode != model.ExecRunner {
-		writeErr(w, http.StatusBadRequest, "execution_mode must be agent or runner")
-		return
-	}
-	in.RunnerTags = normalizeInstanceTags(in.RunnerTags)
-	if in.ExecutionMode == model.ExecRunner {
-		in.AutoHeal = false
-	} else {
-		in.RunnerTags = nil
-	}
-	in.Tags = normalizeInstanceTags(in.Tags)
+	in.Tags = normalizeAgentTags(in.Tags)
 	in.Project = strings.TrimSpace(in.Project)
 	if !s.requireObject(w, r, "applications.create", in.Project) {
 		return
@@ -1673,30 +1705,10 @@ func (s *Server) handleUpdateApplication(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	in.ID = old.ID
-	if _, ok := present["execution_mode"]; !ok {
-		in.ExecutionMode = old.ExecutionMode
-	}
-	in.ExecutionMode = strings.TrimSpace(in.ExecutionMode)
-	if in.ExecutionMode == "" {
-		in.ExecutionMode = model.ExecAgent
-	}
-	if in.ExecutionMode != model.ExecAgent && in.ExecutionMode != model.ExecRunner {
-		writeErr(w, http.StatusBadRequest, "execution_mode must be agent or runner")
-		return
-	}
-	if _, ok := present["runner_tags"]; !ok {
-		in.RunnerTags = old.RunnerTags
-	}
-	in.RunnerTags = normalizeInstanceTags(in.RunnerTags)
-	if in.ExecutionMode == model.ExecRunner {
-		in.AutoHeal = false
-	} else {
-		in.RunnerTags = nil
-	}
 	if _, ok := present["tags"]; !ok {
 		in.Tags = old.Tags
 	}
-	in.Tags = normalizeInstanceTags(in.Tags)
+	in.Tags = normalizeAgentTags(in.Tags)
 	if in.Name == "" {
 		in.Name = old.Name
 	}
@@ -1771,12 +1783,6 @@ func (s *Server) handleUpdateApplication(w http.ResponseWriter, r *http.Request)
 		s.internalError(w, r, err)
 		return
 	}
-	if old.ExecutionMode != in.ExecutionMode || !equalTags(old.RunnerTags, in.RunnerTags) {
-		if err := s.store.DeleteQueuedRunnerJobs(r.Context(), in.ID); err != nil {
-			s.internalError(w, r, err)
-			return
-		}
-	}
 	if err := s.annotateApplication(r.Context(), &in); err != nil {
 		s.internalError(w, r, err)
 		return
@@ -1805,21 +1811,21 @@ func (s *Server) handleDeleteApplication(w http.ResponseWriter, r *http.Request)
 	ok200(w)
 }
 
-// handleSetInstanceAutoHeal toggles the host-level auto-apply switch. When
+// handleSetAgentAutoHeal toggles the host-level auto-apply switch. When
 // disabled, no application on the host is applied automatically; drift checks
 // continue. Per-(host, app) overrides still apply once the host is re-enabled.
-func (s *Server) handleSetInstanceAutoHeal(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSetAgentAutoHeal(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(r, "id")
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "missing id")
 		return
 	}
-	inst, err := s.store.GetInstance(r.Context(), id)
+	inst, err := s.store.GetAgent(r.Context(), id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "instance not found")
+		writeErr(w, http.StatusNotFound, "agent not found")
 		return
 	}
-	if !s.requireObject(w, r, "instances.update", inst.Project) {
+	if !s.requireObject(w, r, "agents.update", inst.Project) {
 		return
 	}
 	var body struct {
@@ -1829,15 +1835,15 @@ func (s *Server) handleSetInstanceAutoHeal(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, "invalid body: "+err.Error())
 		return
 	}
-	if err := s.store.SetInstanceAutoHeal(r.Context(), id, body.Enabled); err != nil {
+	if err := s.store.SetAgentAutoHeal(r.Context(), id, body.Enabled); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": body.Enabled})
 }
 
-// handleSetApplicationAutoHeal toggles auto-apply on drift for every instance
-// that inherits the application default (per-instance overrides still apply).
+// handleSetApplicationAutoHeal toggles auto-apply on drift for every agent
+// that inherits the application default (per-agent overrides still apply).
 func (s *Server) handleSetApplicationAutoHeal(w http.ResponseWriter, r *http.Request) {
 	id, ok := appIDParam(r)
 	if !ok {
@@ -2139,11 +2145,11 @@ func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) 
 
 // checkinPayload is what the agent sends on every poll.
 type checkinPayload struct {
-	InstanceID string         `json:"instance_id"`
-	Version    string         `json:"version"`
-	Hostname   string         `json:"hostname"`
-	Platform   string         `json:"platform"`
-	HostInfo   model.HostInfo `json:"host_info"`
+	AgentID  string         `json:"agent_id"`
+	Version  string         `json:"version"`
+	Hostname string         `json:"hostname"`
+	Platform string         `json:"platform"`
+	HostInfo model.HostInfo `json:"host_info"`
 	// PollInterval is the agent heartbeat period in seconds (0 for older
 	// agents that predate this field).
 	PollInterval int64 `json:"poll_interval"`
@@ -2153,7 +2159,7 @@ type checkinResponse struct {
 	Applications  []model.Application `json:"applications"`
 	Commands      []model.Command     `json:"commands"`
 	RepoCache     bool                `json:"repo_cache"`
-	InstanceID    string              `json:"instance_id"`
+	AgentID       string              `json:"agent_id"`
 	ScanInterval  int64               `json:"scan_interval"`
 	JitterPercent int                 `json:"jitter_percent"`
 }
@@ -2162,9 +2168,9 @@ type checkinResponse struct {
 // return assignments: the agent sends it from a dedicated goroutine while a
 // long check may still be running.
 type heartbeatPayload struct {
-	// InstanceID is accepted (and ignored) because the agent reuses its
+	// AgentID is accepted (and ignored) because the agent reuses its
 	// checkin payload for the lightweight heartbeat.
-	InstanceID   string         `json:"instance_id"`
+	AgentID      string         `json:"agent_id"`
 	Version      string         `json:"version"`
 	Hostname     string         `json:"hostname"`
 	Platform     string         `json:"platform"`
@@ -2178,8 +2184,8 @@ func (s *Server) saveHostInfo(ctx context.Context, id string, info model.HostInf
 	if info.Empty() {
 		return
 	}
-	if err := s.store.SetInstanceHostInfo(ctx, id, info); err != nil {
-		s.log.Warn("failed to save host info", "instance", id, "error", err)
+	if err := s.store.SetAgentHostInfo(ctx, id, info); err != nil {
+		s.log.Warn("failed to save host info", "agent", id, "error", err)
 	}
 }
 
@@ -2189,12 +2195,12 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid body: "+err.Error())
 		return
 	}
-	inst := r.Context().Value(ctxInstance).(model.Instance)
+	inst := r.Context().Value(ctxAgent).(model.Agent)
 	poll := int64(0)
 	if body.PollInterval > 0 && body.PollInterval <= 86400 {
 		poll = body.PollInterval
 	}
-	if err := s.store.TouchInstance(r.Context(), inst.ID, body.Version, body.Hostname, body.Platform,
+	if err := s.store.TouchAgent(r.Context(), inst.ID, body.Version, body.Hostname, body.Platform,
 		poll, time.Now().UTC()); err != nil {
 		s.internalError(w, r, err)
 		return
@@ -2209,10 +2215,10 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid body: "+err.Error())
 		return
 	}
-	inst := r.Context().Value(ctxInstance).(model.Instance)
-	if body.InstanceID != "" && body.InstanceID != inst.ID {
+	inst := r.Context().Value(ctxAgent).(model.Agent)
+	if body.AgentID != "" && body.AgentID != inst.ID {
 		// Agent re-registered under a different helper ID: keep canonical server ID.
-		s.log.Warn("agent instance_id mismatch, using canonical", "reported", body.InstanceID, "canonical", inst.ID)
+		s.log.Warn("agent agent_id mismatch, using canonical", "reported", body.AgentID, "canonical", inst.ID)
 	}
 	// Heartbeat: update liveness metadata without rewriting state, so a
 	// concurrent lightweight heartbeat and a full checkin cannot clobber each
@@ -2224,7 +2230,7 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	inst.Version = body.Version
 	inst.Hostname = body.Hostname
 	inst.Platform = body.Platform
-	if err := s.store.TouchInstance(r.Context(), inst.ID, body.Version, body.Hostname, body.Platform,
+	if err := s.store.TouchAgent(r.Context(), inst.ID, body.Version, body.Hostname, body.Platform,
 		poll, time.Now().UTC()); err != nil {
 		s.internalError(w, r, err)
 		return
@@ -2240,7 +2246,7 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := checkinResponse{
 		RepoCache:     s.repoCache != nil,
-		InstanceID:    inst.ID,
+		AgentID:       inst.ID,
 		ScanInterval:  scanning.IntervalSeconds,
 		JitterPercent: scanning.JitterPercent,
 	}
@@ -2251,31 +2257,23 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	}
 	appIDs := make([]int64, 0, len(assignments))
 	urls := make([]string, 0, len(assignments))
-	filtered := assignments[:0]
 	for _, row := range assignments {
-		// Runner-mode applications are dispatched as jobs to the bastion fleet;
-		// an agent assignment must never execute them locally.
-		if row.Application.ExecutionMode == model.ExecRunner {
-			continue
-		}
-		filtered = append(filtered, row)
 		appIDs = append(appIDs, row.Assignment.AppID)
 		urls = append(urls, row.Application.RepoURL)
 	}
-	assignments = filtered
 	repos, repoErr := s.store.RepositoriesByProjectURLs(r.Context(), inst.Project, urls)
 	if repoErr != nil {
-		s.log.Warn("failed to load repositories for checkin", "instance", inst.ID, "error", repoErr)
+		s.log.Warn("failed to load repositories for checkin", "agent", inst.ID, "error", repoErr)
 		repos = map[string]model.Repository{}
 	}
 	appVars, appVarsErr := s.store.ListAppVariablesForApps(r.Context(), appIDs)
 	if appVarsErr != nil {
-		s.log.Warn("failed to load app variables for checkin", "instance", inst.ID, "error", appVarsErr)
+		s.log.Warn("failed to load app variables for checkin", "agent", inst.ID, "error", appVarsErr)
 		appVars = map[int64][]model.Variable{}
 	}
 	hostVars, hostVarsErr := s.store.ListAssignmentVariablesForApps(r.Context(), inst.ID, appIDs)
 	if hostVarsErr != nil {
-		s.log.Warn("failed to load host variables for checkin", "instance", inst.ID, "error", hostVarsErr)
+		s.log.Warn("failed to load host variables for checkin", "agent", inst.ID, "error", hostVarsErr)
 		hostVars = map[int64][]model.Variable{}
 	}
 	for _, row := range assignments {
@@ -2307,9 +2305,6 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 		if merged, err := mergeVarsJSON(app.Vars, appVars[a.AppID], hostVars[a.AppID]); err == nil {
 			app.Vars = merged
 		}
-		// Agent checkins never receive inventory data: it can carry SSH
-		// credentials and only the runner fleet consumes it.
-		app.InventoryData = ""
 		resp.Applications = append(resp.Applications, app)
 	}
 	// Claim pending commands atomically and hand them to this agent.
@@ -2325,7 +2320,7 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 // watcher. It does not claim commands or refresh liveness; when true, the agent
 // wakes its main loop immediately and performs a full checkin.
 func (s *Server) handlePendingCommands(w http.ResponseWriter, r *http.Request) {
-	inst := r.Context().Value(ctxInstance).(model.Instance)
+	inst := r.Context().Value(ctxAgent).(model.Agent)
 	cmds, err := s.store.PendingCommands(r.Context(), inst.ID)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -2363,7 +2358,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid body: "+err.Error())
 		return
 	}
-	inst := r.Context().Value(ctxInstance).(model.Instance)
+	inst := r.Context().Value(ctxAgent).(model.Agent)
 	if body.Mode != "check" && body.Mode != "apply" {
 		writeErr(w, http.StatusBadRequest, "mode must be check|apply")
 		return
@@ -2376,7 +2371,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.store.GetAssignment(r.Context(), inst.ID, body.AppID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeErr(w, http.StatusConflict, "instance is not bound to this application")
+			writeErr(w, http.StatusConflict, "agent is not bound to this application")
 			return
 		}
 		s.internalError(w, r, err)
@@ -2384,7 +2379,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	metrics.Run(inst.ID, body.AppID, body.Mode, body.Status)
 	run := model.Run{
-		InstanceID:   inst.ID,
+		AgentID:      inst.ID,
 		AppID:        body.AppID,
 		Mode:         body.Mode,
 		Status:       body.Status,
@@ -2420,12 +2415,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 					streak, _ := s.store.BumpDriftStreak(r.Context(), inst.ID, body.AppID)
 					if streak >= s.maxHealStreak {
 						if err := s.store.SetStuck(r.Context(), inst.ID, body.AppID, true); err != nil {
-							s.log.Warn("failed to flag assignment stuck", "instance", inst.ID, "app", body.AppID, "error", err)
+							s.log.Warn("failed to flag assignment stuck", "agent", inst.ID, "app", body.AppID, "error", err)
 						} else {
 							s.log.Warn("assignment stuck: autoheal did not converge",
-								"instance", inst.ID, "app", body.AppID, "streak", streak)
+								"agent", inst.ID, "app", body.AppID, "streak", streak)
 							s.notifyEvent(r.Context(), notify.Event{
-								Event: "assignment_stuck", InstanceID: inst.ID, AppID: body.AppID,
+								Event: "assignment_stuck", AgentID: inst.ID, AppID: body.AppID,
 								Status: model.RunDrift, Message: fmt.Sprintf("autoheal did not converge after %d cycles", streak),
 							})
 						}
@@ -2434,7 +2429,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if body.Status == model.RunOK {
 			if err := s.store.ResetHealState(r.Context(), inst.ID, body.AppID); err != nil {
-				s.log.Warn("failed to reset heal state", "instance", inst.ID, "app", body.AppID, "error", err)
+				s.log.Warn("failed to reset heal state", "agent", inst.ID, "app", body.AppID, "error", err)
 			}
 		}
 	}
@@ -2446,7 +2441,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if body.Mode == "check" && body.Trigger != "command" {
 		if prev, err := s.store.LatestRun(r.Context(), inst.ID, body.AppID, "check"); err == nil && sameRunState(prev, run) {
 			s.store.TouchCheck(r.Context(), inst.ID, body.AppID, run.FinishedAt)
-			if err := s.refreshInstanceState(r.Context(), inst); err != nil {
+			if err := s.refreshAgentState(r.Context(), inst); err != nil {
 				s.internalError(w, r, err)
 				return
 			}
@@ -2471,26 +2466,26 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.publishEvent(hubEvent{
-		Type: "run", InstanceID: inst.ID, AppID: body.AppID,
+		Type: "run", AgentID: inst.ID, AppID: body.AppID,
 		Mode: body.Mode, Status: body.Status, Trigger: body.Trigger,
 	})
 	switch {
 	case body.Status == model.RunFailed:
 		s.notifyEvent(r.Context(), notify.Event{
-			Event: "run_failed", InstanceID: inst.ID, AppID: body.AppID,
+			Event: "run_failed", AgentID: inst.ID, AppID: body.AppID,
 			Mode: body.Mode, Status: body.Status, Trigger: body.Trigger,
 			Commit: body.CommitAfter, Message: body.OutputTail,
 		})
 	case body.Mode == model.ActionApply && body.Status == model.RunOK &&
 		(body.Trigger == "autoheal" || body.Trigger == "command"):
 		s.notifyEvent(r.Context(), notify.Event{
-			Event: "apply_ok", InstanceID: inst.ID, AppID: body.AppID,
+			Event: "apply_ok", AgentID: inst.ID, AppID: body.AppID,
 			Mode: body.Mode, Status: body.Status, Trigger: body.Trigger,
 			Commit: body.CommitAfter,
 		})
 	}
 	if body.Mode == "check" {
-		if err := s.refreshInstanceState(r.Context(), inst); err != nil {
+		if err := s.refreshAgentState(r.Context(), inst); err != nil {
 			s.internalError(w, r, err)
 			return
 		}
@@ -2520,9 +2515,9 @@ func sameRunState(a, b model.Run) bool {
 	return true
 }
 
-// refreshInstanceState recomputes the per-instance aggregated drift state from
+// refreshAgentState recomputes the per-agent aggregated drift state from
 // the latest check run of each bound application (drift > error > ok > unknown).
-func (s *Server) refreshInstanceState(ctx context.Context, inst model.Instance) error {
+func (s *Server) refreshAgentState(ctx context.Context, inst model.Agent) error {
 	ass, err := s.store.ListAssignments(ctx, inst.ID)
 	if err != nil {
 		return err
@@ -2562,10 +2557,10 @@ func (s *Server) refreshInstanceState(ctx context.Context, inst model.Instance) 
 		state = model.StateUnknown
 	}
 	inst.State = state
-	return s.store.UpdateInstanceState(ctx, inst.ID, state, inst.LastCommit)
+	return s.store.UpdateAgentState(ctx, inst.ID, state, inst.LastCommit)
 }
 
-// decorateInstance adds non-persisted, server-derived fields for the UI.
+// decorateAgent adds non-persisted, server-derived fields for the UI.
 // Staleness detection. An agent checks in once per poll interval, so allow
 // three missed beats (with a floor for very fast agents and a cap for slow
 // ones). Agents that predate poll_interval reporting keep the historical
@@ -2576,7 +2571,7 @@ const (
 	maxOfflineGrace     = 15 * time.Minute
 )
 
-func offlineGrace(inst model.Instance) time.Duration {
+func offlineGrace(inst model.Agent) time.Duration {
 	if inst.PollInterval <= 0 {
 		return defaultOfflineGrace
 	}
@@ -2602,8 +2597,8 @@ func equalTags(a, b []string) bool {
 	return true
 }
 
-func (s *Server) decorateInstance(inst model.Instance) model.Instance {
-	// Never-seen instances stay "unknown"; only hosts that did check in and
+func (s *Server) decorateAgent(inst model.Agent) model.Agent {
+	// Never-seen agents stay "unknown"; only hosts that did check in and
 	// then went silent are marked offline, so the last result is not shown as
 	// current forever.
 	if !inst.LastSeen.IsZero() {

@@ -14,14 +14,13 @@ import (
 // ServerSettings is the non-secret runtime configuration rendered on the
 // Settings page. Auth and webhook state are read from the live opAuth/notifier.
 type ServerSettings struct {
-	Version       string
-	Store         string
-	BaseURL       string
-	TLS           bool
-	SecretKey     bool
-	RepoCache     bool
-	RunnerEnabled bool
-	GitOps        bool
+	Version   string
+	Store     string
+	BaseURL   string
+	TLS       bool
+	SecretKey bool
+	RepoCache bool
+	GitOps    bool
 }
 
 type authSettings struct {
@@ -56,7 +55,6 @@ type retentionSettings struct {
 
 type featureSettings struct {
 	RepoCache bool `json:"repo_cache"`
-	Runner    bool `json:"runner"`
 	GitOps    bool `json:"gitops"`
 	Events    bool `json:"events"`
 }
@@ -135,7 +133,6 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		},
 		Features: featureSettings{
 			RepoCache: s.settings.RepoCache,
-			Runner:    s.settings.RunnerEnabled,
 			GitOps:    s.settings.GitOps,
 			Events:    true,
 		},

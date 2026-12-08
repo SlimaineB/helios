@@ -49,8 +49,8 @@ func main() {
 	defer stop()
 
 	ag := loop.New(cfg, cl, log)
-	if err := ag.ResolveInstanceID(ctx); err != nil {
-		log.Error("instance id resolution failed", "error", err)
+	if err := ag.ResolveAgentID(ctx); err != nil {
+		log.Error("agent id resolution failed", "error", err)
 		os.Exit(1)
 	}
 

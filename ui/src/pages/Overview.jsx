@@ -69,14 +69,14 @@ export default function Overview() {
   const model = useMemo(() => {
     const data = overview || {}
     const stats = data.stats || {}
-    const recent = (data.recent || []).map(({ instance, application, run }) => ({
-      inst: instance,
+    const recent = (data.recent || []).map(({ agent, application, run }) => ({
+      inst: agent,
       app: { application, latest_check: run },
       run,
     }))
     const attention = (data.attention || []).map((item) => ({
       kind: item.kind,
-      inst: item.instance,
+      inst: item.agent,
       app: item.application ? { application: item.application } : null,
       at: item.at,
     }))
@@ -136,7 +136,7 @@ export default function Overview() {
       <div className="fleet-switch"><FleetTabs /></div>
 
       <div className="stats ov-stats">
-        <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{model.total}</span><span className="stat-label">Instances</span></div>
+        <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{model.total}</span><span className="stat-label">Agents</span></div>
         <div className="stat-card"><span className="stat-dot ok" /><span className="stat-num">{model.online}</span><span className="stat-label">Online</span></div>
         <div className="stat-card"><span className="stat-dot offline" /><span className="stat-num">{model.offline}</span><span className="stat-label">Offline</span></div>
         <div className="stat-card"><span className="stat-dot apps" /><span className="stat-num">{apps.length}</span><span className="stat-label">Applications</span></div>
@@ -151,7 +151,7 @@ export default function Overview() {
               <h3>Fleet health</h3>
               <span className="sub">Host state from the latest agent check</span>
             </div>
-            <Link className="btn ghost small" to="/instances">View instances <ArrowRight size={13} /></Link>
+            <Link className="btn ghost small" to="/agents">View agents <ArrowRight size={13} /></Link>
           </div>
           <div className="card-body">
             <div className="ov-bar" aria-label="Host health distribution">
@@ -203,7 +203,7 @@ export default function Overview() {
                       {item.kind === 'offline' ? <WifiOff size={15} /> : item.kind === 'failed' ? <CircleAlert size={15} /> : <TriangleAlert size={15} />}
                     </span>
                     <div className="ov-att-main">
-                      <Link to={`/instances/${item.inst.id}`}>{item.inst.name}</Link>
+                      <Link to={`/agents/${item.inst.id}`}>{item.inst.name}</Link>
                       {item.app ? (
                         <Link className="ov-att-app" to={`/applications/${item.app.application.id}`}>{item.app.application.name}</Link>
                       ) : (
@@ -234,7 +234,7 @@ export default function Overview() {
               <thead>
                 <tr>
                   <th>State</th>
-                  <th>Instance</th>
+                  <th>Agent</th>
                   <th>Application</th>
                   <th>Mode</th>
                   <th>When</th>
@@ -245,7 +245,7 @@ export default function Overview() {
                 {model.recent.map(({ inst, app, run }) => (
                   <tr key={`${inst.id}-${app.application.id}-${run.id}`}>
                     <td><span className={`state-badge ${appState(app)}`}>{stateLabel(appState(app))}</span></td>
-                    <td><Link to={`/instances/${inst.id}`} className="entity-link">{inst.name}</Link></td>
+                    <td><Link to={`/agents/${inst.id}`} className="entity-link">{inst.name}</Link></td>
                     <td><Link to={`/applications/${app.application.id}`} className="entity-link">{app.application.name}</Link></td>
                     <td><span className="mono">{run.mode}</span></td>
                     <td className="muted">{fmtAgo(run.finished_at)}</td>
@@ -266,7 +266,7 @@ export default function Overview() {
               <h3>Agent versions</h3>
               <span className="sub">Spread across reporting hosts</span>
             </div>
-            <Link className="btn ghost small" to="/instances">Hosts <ArrowRight size={13} /></Link>
+            <Link className="btn ghost small" to="/agents">Hosts <ArrowRight size={13} /></Link>
           </div>
           <div className="card-body">
             {model.versions.length === 0 ? (
@@ -284,7 +284,7 @@ export default function Overview() {
             )}
             <div className="ov-quick">
               <Link className="btn ghost small" to="/applications"><LayoutGrid size={14} /> Applications</Link>
-              <Link className="btn ghost small" to="/instances"><Server size={14} /> Instances</Link>
+              <Link className="btn ghost small" to="/agents"><Server size={14} /> Agents</Link>
               <Link className="btn ghost small" to="/map">World map <ArrowRight size={13} /></Link>
             </div>
           </div>

@@ -30,7 +30,7 @@ and UI, creates the `helios` system user, and starts `helios-server.service`.
 The database is stored in `/var/lib/helios/helios.db`.
 
 Open **http://YOUR_SERVER_IP:8080** and sign in as `admin` with the password from
-the command above. Applications and Instances open in **Topology** by default;
+the command above. Applications and Agents open in **Topology** by default;
 use the **Topology / Cards / List** switch in the toolbar to change the view.
 
 Verify the installation:
@@ -46,7 +46,7 @@ instead.
 
 ## 2. Install an agent
 
-On the hub UI, open **Instances → Register instance**, give it a name, and copy
+On the hub UI, open **Agents → Register agent**, give it a name, and copy
 the token. The token is shown only once.
 
 If the hub was installed with the standard installer or container image, the
@@ -59,12 +59,12 @@ Then run this **on the server you want Helios to manage**:
 curl -fsSL https://github.com/SlimaineB/helios/releases/latest/download/install.sh \
   | sudo sh -s -- agent \
       --server http://YOUR_SERVER_IP:8080 \
-      --token 'PASTE_INSTANCE_TOKEN' \
+      --token 'PASTE_AGENT_TOKEN' \
       --poll-interval 30s
 ```
 
 The installer installs `git`, `ansible-core` and `ansible.posix` if needed,
-writes `/etc/helios/agent.yaml`, and starts `helios-agent.service`. The instance
+writes `/etc/helios/agent.yaml`, and starts `helios-agent.service`. The agent
 appears in the UI within about 30 seconds. If you cannot use root, run the agent
 as a normal user with the
 [Rootless install](INSTALL.md#rootless-install-no-root) instead.
@@ -74,12 +74,10 @@ systemctl status helios-agent
 journalctl -u helios-agent -f
 ```
 
-> **Host that should not run Ansible?** Run `helios-runner` on a bastion and
-> mark the application as **runner** mode instead. The managed host only needs
-> `sshd` and `python3`; the runner claims tagged jobs and runs
-> `ansible-playbook` over SSH using the application inventory. Nothing is
-> installed on the host. See [Runners](RUNNERS.md) and
-> [Inventory](INVENTORY.md).
+> **Host that should not run Ansible?** Assign the application to an agent on a
+> bastion and give the application an inventory. The managed host only needs
+> `sshd` and `python3`; the agent runs `ansible-playbook` over SSH using that
+> inventory. Nothing is installed on the host. See [Inventory](INVENTORY.md).
 
 ## 3. Add an application
 
@@ -90,9 +88,9 @@ In the UI, open **Applications → New application** and fill in:
 - the playbook path, for example `site.yml`;
 - optional variables and `autoheal`.
 
-For agent mode, assign the application to the instance. Click **Check** to run
-a dry run, or **Sync** to apply it now. For runner mode, choose `runner_tags`
-and an inventory source, then click **Run** to queue a job.
+Assign the application to an agent. Click **Check** to run a dry run, or
+**Sync** to apply it now. Add an inventory source to run over SSH; leave it
+empty to run locally on the agent.
 
 To manage applications, projects, repositories and assignments from Git
 instead, see [Optional GitOps](GITOPS.md). It is disabled until you register a
@@ -113,7 +111,7 @@ curl -fsSL https://github.com/SlimaineB/helios/releases/latest/download/install.
 curl -fsSL https://github.com/SlimaineB/helios/releases/latest/download/install.sh \
   | sudo sh -s -- agent \
       --server http://YOUR_SERVER_IP:8080 \
-      --token '<SAME-INSTANCE-TOKEN>'
+      --token '<SAME-AGENT-TOKEN>'
 ```
 
 To pin a release, add `HELIOS_VERSION=v0.1.1` after `sudo`, for example

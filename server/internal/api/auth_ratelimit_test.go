@@ -31,8 +31,8 @@ func newRateLimitedServer(t *testing.T, limit int) *Server {
 	return New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), oa, false)
 }
 
-func doInstances(s *Server, authorization string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/instances", nil)
+func doAgents(s *Server, authorization string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
@@ -45,13 +45,13 @@ func TestAuthRateLimitBlocksBruteForce(t *testing.T) {
 	s := newRateLimitedServer(t, 2)
 	bad := basic("admin", "wrong")
 
-	if rec := doInstances(s, bad); rec.Code != http.StatusUnauthorized {
+	if rec := doAgents(s, bad); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("attempt 1 = %d, want 401", rec.Code)
 	}
-	if rec := doInstances(s, bad); rec.Code != http.StatusUnauthorized {
+	if rec := doAgents(s, bad); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("attempt 2 = %d, want 401", rec.Code)
 	}
-	rec := doInstances(s, bad)
+	rec := doAgents(s, bad)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("attempt 3 = %d, want 429", rec.Code)
 	}
@@ -59,7 +59,7 @@ func TestAuthRateLimitBlocksBruteForce(t *testing.T) {
 		t.Fatal("429 response should carry Retry-After")
 	}
 	// Even valid credentials are rejected while the client is blocked.
-	if rec := doInstances(s, basic("admin", "secret")); rec.Code != http.StatusTooManyRequests {
+	if rec := doAgents(s, basic("admin", "secret")); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("valid creds while blocked = %d, want 429", rec.Code)
 	}
 }
@@ -93,7 +93,7 @@ func TestAuthRateLimitKeysByForwardedIP(t *testing.T) {
 	bad := basic("admin", "wrong")
 
 	attempt := func(ip string) int {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/instances", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
 		req.Header.Set("Authorization", bad)
 		req.Header.Set("X-Forwarded-For", ip)
 		rec := httptest.NewRecorder()
@@ -116,16 +116,16 @@ func TestAuthSuccessResetsFailures(t *testing.T) {
 	bad := basic("admin", "wrong")
 
 	for i := 0; i < 2; i++ {
-		if rec := doInstances(s, bad); rec.Code != http.StatusUnauthorized {
+		if rec := doAgents(s, bad); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("failure %d = %d, want 401", i+1, rec.Code)
 		}
 	}
-	if rec := doInstances(s, basic("admin", "secret")); rec.Code != http.StatusOK {
+	if rec := doAgents(s, basic("admin", "secret")); rec.Code != http.StatusOK {
 		t.Fatalf("valid login = %d, want 200", rec.Code)
 	}
 	// The counter was reset, so two more failures are still allowed.
 	for i := 0; i < 2; i++ {
-		if rec := doInstances(s, bad); rec.Code != http.StatusUnauthorized {
+		if rec := doAgents(s, bad); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("post-reset failure %d = %d, want 401", i+1, rec.Code)
 		}
 	}

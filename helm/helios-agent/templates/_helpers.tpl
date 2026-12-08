@@ -20,7 +20,7 @@ app.kubernetes.io/part-of: helios
 {{- define "helios-agent.configFile" -}}
 server: {{ .Values.config.server | quote }}
 token: {{ .Values.config.token | quote }}
-instance_id: {{ .Values.config.instanceId | quote }}
+agent_id: {{ .Values.config.agentId | quote }}
 state_dir: {{ .Values.config.stateDir | quote }}
 poll_interval: {{ .Values.config.pollInterval | quote }}
 max_concurrent_apps: {{ .Values.config.maxConcurrentApps }}

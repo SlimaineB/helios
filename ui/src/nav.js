@@ -1,6 +1,6 @@
 import {
   Clock, Database, FileText, Gauge, GitBranch, KeyRound, Layers, MapPin,
-  RefreshCw, Server, Settings as SettingsIcon, Terminal, TriangleAlert,
+  RefreshCw, Server, Settings as SettingsIcon, TriangleAlert,
 } from 'lucide-react'
 
 export const NAV_GROUPS = [
@@ -8,9 +8,8 @@ export const NAV_GROUPS = [
     id: 'fleet',
     label: 'Fleet',
     items: [
-      { path: '/', label: 'Overview', icon: Gauge, perm: 'instances.get' },
-      { path: '/instances', label: 'Instances', icon: Server, perm: 'instances.get' },
-      { path: '/runners', label: 'Runners', icon: Terminal, perm: 'instances.get' },
+      { path: '/', label: 'Overview', icon: Gauge, perm: 'agents.get' },
+      { path: '/agents', label: 'Agents', icon: Server, perm: 'agents.get' },
     ],
   },
   {
@@ -26,7 +25,7 @@ export const NAV_GROUPS = [
     id: 'operations',
     label: 'Operations',
     items: [
-      { path: '/drift', label: 'Drift', icon: TriangleAlert, perm: 'instances.get' },
+      { path: '/drift', label: 'Drift', icon: TriangleAlert, perm: 'agents.get' },
       { path: '/gitops', label: 'GitOps', icon: RefreshCw, perm: 'configrepos.get' },
       { path: '/sync-windows', label: 'Sync windows', icon: Clock, perm: 'windows.get' },
     ],

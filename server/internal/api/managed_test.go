@@ -36,9 +36,9 @@ func TestGitOpsManagedByAnnotations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create application: %v", err)
 	}
-	inst, err := st.CreateInstance(ctx, model.Instance{ID: "ins-1", Name: "web-1", TokenHash: "tok", Project: "team"})
+	inst, err := st.CreateAgent(ctx, model.Agent{ID: "ins-1", Name: "web-1", TokenHash: "tok", Project: "team"})
 	if err != nil {
-		t.Fatalf("create instance: %v", err)
+		t.Fatalf("create agent: %v", err)
 	}
 	if err := st.Assign(ctx, inst.ID, app.ID); err != nil {
 		t.Fatalf("assign: %v", err)
@@ -97,16 +97,16 @@ func TestGitOpsManagedByAnnotations(t *testing.T) {
 		t.Fatalf("repo managed fields = %+v", repos[0])
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/instances/ins-1", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/agents/ins-1", nil)
 	req.SetPathValue("id", "ins-1")
 	rec = httptest.NewRecorder()
-	s.handleGetInstance(rec, req)
+	s.handleGetAgent(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("get instance: status %d body %s", rec.Code, rec.Body.String())
+		t.Fatalf("get agent: status %d body %s", rec.Code, rec.Body.String())
 	}
-	var got InstanceWithApps
+	var got AgentWithApps
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode instance: %v", err)
+		t.Fatalf("decode agent: %v", err)
 	}
 	if len(got.Apps) != 1 || got.Apps[0].ManagedBy != "platform" || got.Apps[0].Application.ManagedBy != "platform" {
 		t.Fatalf("assignment managed fields = %+v app=%+v", got.Apps[0], got.Apps[0].Application)

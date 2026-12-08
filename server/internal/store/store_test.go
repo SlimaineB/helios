@@ -143,29 +143,29 @@ func exerciseStore(t *testing.T, st Store) {
 		t.Fatalf("get repo by url: %v r=%+v", err, r)
 	}
 
-	inst, err := st.CreateInstance(ctx, model.Instance{
+	inst, err := st.CreateAgent(ctx, model.Agent{
 		ID: name, Name: name, TokenHash: "h" + name,
 		Tags: []string{"prod", "team-a"},
 	})
 	if err != nil {
-		t.Fatalf("create instance: %v", err)
+		t.Fatalf("create agent: %v", err)
 	}
-	if i, err := st.GetInstanceByToken(ctx, inst.TokenHash); err != nil || i.ID != inst.ID || !slices.Equal(i.Tags, inst.Tags) {
-		t.Fatalf("get instance by token: %v i=%+v", err, i)
+	if i, err := st.GetAgentByToken(ctx, inst.TokenHash); err != nil || i.ID != inst.ID || !slices.Equal(i.Tags, inst.Tags) {
+		t.Fatalf("get agent by token: %v i=%+v", err, i)
 	}
-	if err := st.UpdateInstanceMeta(ctx, inst.ID, name, inst.Project, "eu-west-1", []string{"prod", "team-b"}); err != nil {
-		t.Fatalf("update instance meta: %v", err)
+	if err := st.UpdateAgentMeta(ctx, inst.ID, name, inst.Project, "eu-west-1", []string{"prod", "team-b"}); err != nil {
+		t.Fatalf("update agent meta: %v", err)
 	}
-	if i, err := st.GetInstance(ctx, inst.ID); err != nil || i.Region != "eu-west-1" || !slices.Equal(i.Tags, []string{"prod", "team-b"}) {
+	if i, err := st.GetAgent(ctx, inst.ID); err != nil || i.Region != "eu-west-1" || !slices.Equal(i.Tags, []string{"prod", "team-b"}) {
 		t.Fatalf("tags after meta update: %v i=%+v", err, i)
 	}
 	inst.Region = "eu-west-1"
 	inst.Tags = []string{"prod", "team-b"}
 	inst.State = model.StateDrift
-	if err := st.UpdateInstance(ctx, inst); err != nil {
-		t.Fatalf("update instance: %v", err)
+	if err := st.UpdateAgent(ctx, inst); err != nil {
+		t.Fatalf("update agent: %v", err)
 	}
-	if i, _ := st.GetInstance(ctx, inst.ID); i.State != model.StateDrift {
+	if i, _ := st.GetAgent(ctx, inst.ID); i.State != model.StateDrift {
 		t.Fatal("expected state=drift after update")
 	}
 
@@ -234,7 +234,7 @@ func exerciseStore(t *testing.T, st Store) {
 	}
 
 	run, err := st.CreateRun(ctx, model.Run{
-		InstanceID: inst.ID, AppID: app.ID, Mode: "check", Status: model.StateDrift,
+		AgentID: inst.ID, AppID: app.ID, Mode: "check", Status: model.StateDrift,
 		Trigger: "poll", Summary: map[string]int{"changed": 2},
 		ChangedTasks: []model.ChangedTask{{Task: "t", Host: "h"}},
 		StartedAt:    now, FinishedAt: now,
@@ -245,11 +245,11 @@ func exerciseStore(t *testing.T, st Store) {
 	if r, err := st.LatestRun(ctx, inst.ID, app.ID, "check"); err != nil || r.ID != run.ID || r.Summary["changed"] != 2 {
 		t.Fatalf("latest run: %v r=%+v", err, r)
 	}
-	if rs, err := st.ListRuns(ctx, model.RunFilter{InstanceID: inst.ID}); err != nil || len(rs) != 1 {
+	if rs, err := st.ListRuns(ctx, model.RunFilter{AgentID: inst.ID}); err != nil || len(rs) != 1 {
 		t.Fatalf("list runs: %v n=%d", err, len(rs))
 	}
 
-	cmd, err := st.CreateCommand(ctx, model.Command{InstanceID: inst.ID, AppID: app.ID, Action: "apply"})
+	cmd, err := st.CreateCommand(ctx, model.Command{AgentID: inst.ID, AppID: app.ID, Action: "apply"})
 	if err != nil || cmd.ID == 0 {
 		t.Fatalf("create command: %v (id=%d)", err, cmd.ID)
 	}
@@ -258,7 +258,7 @@ func exerciseStore(t *testing.T, st Store) {
 		t.Fatalf("claim commands: %v n=%d", err, len(claimed))
 	}
 	if err := st.CompleteCommand(ctx, "ins-other", cmd.ID, "failed", "nope", ""); err != ErrNotFound {
-		t.Fatalf("complete command from another instance: want ErrNotFound, got %v", err)
+		t.Fatalf("complete command from another agent: want ErrNotFound, got %v", err)
 	}
 	if err := st.CompleteCommand(ctx, inst.ID, cmd.ID, "ok", "all good", "abc123"); err != nil {
 		t.Fatalf("complete command: %v", err)
@@ -276,7 +276,7 @@ func exerciseStore(t *testing.T, st Store) {
 	if err := st.DeleteApplication(ctx, app.ID); err != nil {
 		t.Fatalf("delete app: %v", err)
 	}
-	if err := st.DeleteInstance(ctx, inst.ID); err != nil {
-		t.Fatalf("delete instance: %v", err)
+	if err := st.DeleteAgent(ctx, inst.ID); err != nil {
+		t.Fatalf("delete agent: %v", err)
 	}
 }

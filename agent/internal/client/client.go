@@ -18,7 +18,7 @@ import (
 // whole client timeout. Snapshot downloads keep the longer client timeout.
 const controlPlaneTimeout = 30 * time.Second
 
-// Client talks to the central server API on behalf of the agent or a runner.
+// Client talks to the central server API on behalf of the agent.
 type Client struct {
 	base           string
 	token          string
@@ -41,14 +41,6 @@ func New(base, token string, insecure bool) *Client {
 	}
 }
 
-// NewRunner returns a client that speaks the runner job API. Runners are
-// stateless workers: they heartbeat, claim a tagged job and report its result.
-func NewRunner(base, token string, insecure bool) *Client {
-	c := New(base, token, insecure)
-	c.userAgent = "helios-runner"
-	return c
-}
-
 // Application mirrors the server model (only fields the agent needs).
 type Application struct {
 	ID      int64  `json:"id"`
@@ -58,10 +50,10 @@ type Application struct {
 	// Path is the playbook path inside the repo.
 	Path string `json:"path"`
 	// InventoryPath is the inventory file or directory inside the repo
-	// (runner push mode, source "repo"). Ignored by the local agent.
+	// (SSH mode, source "repo"). Ignored by the local agent.
 	InventoryPath string `json:"inventory_path"`
 	// InventorySource is "repo" or "hub". Hub inventories are sent inline in
-	// InventoryData and rendered by the runner.
+	// InventoryData and rendered by the agent.
 	InventorySource string `json:"inventory_source"`
 	InventoryData   string `json:"inventory_data,omitempty"`
 	Vars            string `json:"vars"`
@@ -96,7 +88,7 @@ type CheckinOK struct {
 	Applications  []Application `json:"applications"`
 	Commands      []Command     `json:"commands"`
 	RepoCache     bool          `json:"repo_cache"`
-	InstanceID    string        `json:"instance_id,omitempty"`
+	AgentID       string        `json:"agent_id,omitempty"`
 	ScanInterval  int64         `json:"scan_interval,omitempty"`
 	JitterPercent int           `json:"jitter_percent,omitempty"`
 }
@@ -109,20 +101,6 @@ type HostInfo struct {
 	OS       string `json:"os,omitempty"`
 	Python   string `json:"python,omitempty"`
 	Ansible  string `json:"ansible,omitempty"`
-}
-
-// RunnerCollection is one Ansible collection installed on a runner.
-type RunnerCollection struct {
-	Name    string `json:"name"`
-	Version string `json:"version,omitempty"`
-}
-
-// RunnerRuntime is the Ansible/Python toolchain reported by a runner on each
-// heartbeat. Best-effort: missing tools or parse failures are omitted.
-type RunnerRuntime struct {
-	Ansible     string             `json:"ansible,omitempty"`
-	Python      string             `json:"python,omitempty"`
-	Collections []RunnerCollection `json:"collections,omitempty"`
 }
 
 // ErrSnapshotUnsupported means the server cannot cache this revision (for
@@ -178,11 +156,11 @@ func (c *Client) Snapshot(ctx context.Context, appID int64, current string) (Sna
 }
 
 type CheckinIn struct {
-	InstanceID string   `json:"instance_id"`
-	Version    string   `json:"version"`
-	Hostname   string   `json:"hostname"`
-	Platform   string   `json:"platform"`
-	HostInfo   HostInfo `json:"host_info,omitempty"`
+	AgentID  string   `json:"agent_id"`
+	Version  string   `json:"version"`
+	Hostname string   `json:"hostname"`
+	Platform string   `json:"platform"`
+	HostInfo HostInfo `json:"host_info,omitempty"`
 	// PollInterval is the heartbeat period in seconds. The server uses it to
 	// detect a dead agent instead of waiting for a fixed, conservative timeout.
 	PollInterval int64 `json:"poll_interval,omitempty"`
@@ -235,113 +213,6 @@ func (c *Client) PendingCommands(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	return out.Pending, nil
-}
-
-// RunnerJob is one playbook execution claimed by a runner.
-type RunnerJob struct {
-	ID           int64       `json:"id"`
-	AppID        int64       `json:"app_id"`
-	AppName      string      `json:"app_name,omitempty"`
-	Mode         string      `json:"mode"`
-	Trigger      string      `json:"trigger,omitempty"`
-	Status       string      `json:"status"`
-	RequiredTags []string    `json:"required_tags"`
-	Application  Application `json:"application"`
-}
-
-type runnerJobClaim struct {
-	Job         RunnerJob   `json:"job"`
-	Application Application `json:"application"`
-}
-
-// RunnerHeartbeat registers the runner and refreshes its liveness, tags and
-// toolchain runtime (Ansible version, Python version, installed collections).
-func (c *Client) RunnerHeartbeat(ctx context.Context, id string, tags []string, version string, runtime *RunnerRuntime) error {
-	body := map[string]any{
-		"runner_id": id, "tags": tags, "version": version,
-	}
-	if runtime != nil {
-		body["runtime"] = *runtime
-	}
-	return c.do(ctx, http.MethodPost, "/api/v1/runner/heartbeat", body, nil)
-}
-
-// ClaimRunnerJob returns the next queued job whose tags match. ok is false when
-// the queue is empty for this runner.
-func (c *Client) ClaimRunnerJob(ctx context.Context, id string, tags []string) (RunnerJob, bool, error) {
-	if c.requestTimeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.requestTimeout)
-		defer cancel()
-	}
-	body, err := json.Marshal(map[string]any{"runner_id": id, "tags": tags})
-	if err != nil {
-		return RunnerJob{}, false, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/runner/jobs/claim", bytes.NewReader(body))
-	if err != nil {
-		return RunnerJob{}, false, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", c.userAgent)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return RunnerJob{}, false, err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	switch resp.StatusCode {
-	case http.StatusNoContent:
-		return RunnerJob{}, false, nil
-	case http.StatusOK:
-		var out runnerJobClaim
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return RunnerJob{}, false, err
-		}
-		out.Job.Application = out.Application
-		return out.Job, true, nil
-	default:
-		return RunnerJob{}, false, fmt.Errorf("claim job: server responded %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-}
-
-// RunnerJobResult is the outcome of a claimed job.
-type RunnerJobResult struct {
-	Status       string         `json:"status"`
-	Error        string         `json:"error,omitempty"`
-	CommitBefore string         `json:"commit_before,omitempty"`
-	CommitAfter  string         `json:"commit_after,omitempty"`
-	CommitMsg    string         `json:"commit_msg,omitempty"`
-	Summary      map[string]int `json:"summary,omitempty"`
-	ChangedTasks []ChangedTask  `json:"changed_tasks,omitempty"`
-	OutputTail   string         `json:"output_tail,omitempty"`
-	Output       string         `json:"output,omitempty"`
-	OutputText   string         `json:"output_text,omitempty"`
-	OutputDiff   string         `json:"diff,omitempty"`
-	Resources    []Resource     `json:"resources,omitempty"`
-	StartedAt    time.Time      `json:"started_at"`
-	FinishedAt   time.Time      `json:"finished_at"`
-}
-
-func (c *Client) ReportRunnerJobResult(ctx context.Context, jobID int64, runnerID string, result RunnerJobResult) error {
-	return c.do(ctx, http.MethodPost, fmt.Sprintf("/api/v1/runner/jobs/%d/result", jobID), map[string]any{
-		"runner_id":     runnerID,
-		"status":        result.Status,
-		"error":         result.Error,
-		"commit_before": result.CommitBefore,
-		"commit_after":  result.CommitAfter,
-		"commit_msg":    result.CommitMsg,
-		"summary":       result.Summary,
-		"changed_tasks": result.ChangedTasks,
-		"output_tail":   result.OutputTail,
-		"output":        result.Output,
-		"output_text":   result.OutputText,
-		"diff":          result.OutputDiff,
-		"resources":     result.Resources,
-		"started_at":    result.StartedAt,
-		"finished_at":   result.FinishedAt,
-	}, nil)
 }
 
 // StatusReport is the outcome of a check/apply run.

@@ -99,8 +99,8 @@ say "Waiting for the demo agents"
 auth="$(env_compat OPERATOR_USER admin):$(env_compat OPERATOR_PASSWORD changeme)"
 app_name=$(env_compat SMOKE_APP demo)
 for _ in $(seq 1 90); do
-  instances=$(curl -fsS -u "$auth" "$API/api/v1/instances?limit=500" 2>/dev/null || true)
-  count=$(printf '%s' "$instances" | jq -r --arg n "$app_name" \
+  agents=$(curl -fsS -u "$auth" "$API/api/v1/agents?limit=500" 2>/dev/null || true)
+  count=$(printf '%s' "$agents" | jq -r --arg n "$app_name" \
     '[.items[]? | select(.name | startswith("agent-")) | select(any(.apps[]?; .application.name == $n))] | length' 2>/dev/null || echo 0)
   if [ "${count:-0}" -ge 2 ]; then
     break

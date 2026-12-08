@@ -1,8 +1,8 @@
 import { useState, useEffect, createContext, useContext } from 'react'
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import Overview from './pages/Overview.jsx'
-import Instances from './pages/Instances.jsx'
-import InstanceDetail from './pages/InstanceDetail.jsx'
+import Agents from './pages/Agents.jsx'
+import AgentDetail from './pages/AgentDetail.jsx'
 import Applications from './pages/Applications.jsx'
 import ApplicationDetailPage from './pages/ApplicationDetailPage.jsx'
 import Repositories from './pages/Repositories.jsx'
@@ -11,7 +11,6 @@ import Audit from './pages/Audit.jsx'
 import Rbac from './pages/Rbac.jsx'
 import Projects from './pages/Projects.jsx'
 import Regions from './pages/Regions.jsx'
-import Runners from './pages/Runners.jsx'
 import ConfigRepos from './pages/ConfigRepos.jsx'
 import SettingsPage from './pages/Settings.jsx'
 import WorldMap from './pages/WorldMap.jsx'
@@ -160,10 +159,9 @@ export default function App() {
                 <Route path="/" element={<Overview />} />
                 <Route path="/applications" element={<Applications />} />
                 <Route path="/applications/:id" element={<ApplicationDetailPage />} />
-                <Route path="/instances" element={<Instances />} />
+                <Route path="/agents" element={<Agents />} />
                 <Route path="/drift" element={<Drift />} />
-                <Route path="/instances/:id" element={<InstanceDetail />} />
-                <Route path="/runners" element={<Runners />} />
+                <Route path="/agents/:id" element={<AgentDetail />} />
                 <Route path="/regions" element={<Regions />} />
                 <Route path="/map" element={<WorldMap />} />
                 <Route path="/topology" element={<Navigate to="/" replace />} />

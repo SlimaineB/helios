@@ -11,7 +11,7 @@ import (
 	"github.com/slim/helios/server/internal/model"
 )
 
-func TestListInstancesFiltersPaginatesAndHydrates(t *testing.T) {
+func TestListAgentsFiltersPaginatesAndHydrates(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -22,30 +22,29 @@ func TestListInstancesFiltersPaginatesAndHydrates(t *testing.T) {
 	for i, spec := range []struct {
 		id, project string
 		tags        []string
-		mode        string
 		seen        time.Time
 		state, run  string
 	}{
-		{"web-1", "prod", []string{"prod", "team-a"}, model.ExecAgent, now, model.StateDrift, model.RunDrift},
-		{"web-2", "", []string{"prod"}, model.ExecAgent, now.Add(-time.Hour), model.StateOK, model.RunOK},
-		{"web-3", "staging", []string{"staging"}, model.ExecAgent, now, model.StateUnknown, ""},
+		{"web-1", "prod", []string{"prod", "team-a"}, now, model.StateDrift, model.RunDrift},
+		{"web-2", "", []string{"prod"}, now.Add(-time.Hour), model.StateOK, model.RunOK},
+		{"web-3", "staging", []string{"staging"}, now, model.StateUnknown, ""},
 	} {
-		inst, err := st.CreateInstance(ctx, model.Instance{ID: spec.id, Name: spec.id, TokenHash: "tok-" + spec.id, Project: spec.project, Tags: spec.tags, ExecutionMode: spec.mode})
+		inst, err := st.CreateAgent(ctx, model.Agent{ID: spec.id, Name: spec.id, TokenHash: "tok-" + spec.id, Project: spec.project, Tags: spec.tags})
 		if err != nil {
 			t.Fatalf("create %s: %v", spec.id, err)
 		}
 		_ = inst
-		if err := st.TouchInstance(ctx, spec.id, "v1", spec.id, "linux", 30, spec.seen); err != nil {
+		if err := st.TouchAgent(ctx, spec.id, "v1", spec.id, "linux", 30, spec.seen); err != nil {
 			t.Fatalf("touch %s: %v", spec.id, err)
 		}
-		if err := st.UpdateInstanceState(ctx, spec.id, spec.state, ""); err != nil {
+		if err := st.UpdateAgentState(ctx, spec.id, spec.state, ""); err != nil {
 			t.Fatalf("state %s: %v", spec.id, err)
 		}
 		if err := st.Assign(ctx, spec.id, app.ID); err != nil {
 			t.Fatalf("assign %s: %v", spec.id, err)
 		}
 		if spec.run != "" {
-			if _, err := st.CreateRun(ctx, model.Run{InstanceID: spec.id, AppID: app.ID, Mode: "check", Status: spec.run, StartedAt: now, FinishedAt: now}); err != nil {
+			if _, err := st.CreateRun(ctx, model.Run{AgentID: spec.id, AppID: app.ID, Mode: "check", Status: spec.run, StartedAt: now, FinishedAt: now}); err != nil {
 				t.Fatalf("run %s: %v", spec.id, err)
 			}
 		}
@@ -54,19 +53,19 @@ func TestListInstancesFiltersPaginatesAndHydrates(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/instances?tag=PROD&limit=1&facets=1&stats=1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents?tag=PROD&limit=1&facets=1&stats=1", nil)
 	rec := httptest.NewRecorder()
-	s.handleListInstances(rec, req)
+	s.handleListAgents(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list: status %d body %s", rec.Code, rec.Body.String())
 	}
 	var got struct {
-		Items  []InstanceWithApps      `json:"items"`
-		Total  int                     `json:"total"`
-		Limit  int                     `json:"limit"`
-		Offset int                     `json:"offset"`
-		Facets model.InstanceFacets    `json:"facets"`
-		Stats  model.InstanceListStats `json:"stats"`
+		Items  []AgentWithApps      `json:"items"`
+		Total  int                  `json:"total"`
+		Limit  int                  `json:"limit"`
+		Offset int                  `json:"offset"`
+		Facets model.AgentFacets    `json:"facets"`
+		Stats  model.AgentListStats `json:"stats"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -84,9 +83,9 @@ func TestListInstancesFiltersPaginatesAndHydrates(t *testing.T) {
 		t.Fatalf("facets = %+v", got.Facets)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/instances?project=__global__&facets=1&stats=1", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/agents?project=__global__&facets=1&stats=1", nil)
 	rec = httptest.NewRecorder()
-	s.handleListInstances(rec, req)
+	s.handleListAgents(rec, req)
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode global: %v", err)
 	}
@@ -94,9 +93,9 @@ func TestListInstancesFiltersPaginatesAndHydrates(t *testing.T) {
 		t.Fatalf("global page = %+v", got)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/instances?online=1&facets=1&stats=1", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/agents?online=1&facets=1&stats=1", nil)
 	rec = httptest.NewRecorder()
-	s.handleListInstances(rec, req)
+	s.handleListAgents(rec, req)
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode online: %v", err)
 	}

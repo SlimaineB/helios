@@ -79,7 +79,7 @@ func (s *Server) validateAppProject(ctx context.Context, name, repoURL string) (
 	return "", nil
 }
 
-// validateProjectOnly ensures a project exists (for instances).
+// validateProjectOnly ensures a project exists (for agents).
 func (s *Server) validateProjectOnly(ctx context.Context, name string) (string, error) {
 	if name == projects.Global {
 		return "", nil
@@ -221,15 +221,15 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	instances, err := s.store.CountInstancesInProject(r.Context(), project.Name)
+	agents, err := s.store.CountAgentsInProject(r.Context(), project.Name)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	if apps > 0 || instances > 0 {
+	if apps > 0 || agents > 0 {
 		writeErr(w, http.StatusConflict, fmt.Sprintf(
-			"project %q is still in use by %d application(s) and %d instance(s); move or delete them first",
-			project.Name, apps, instances))
+			"project %q is still in use by %d application(s) and %d agent(s); move or delete them first",
+			project.Name, apps, agents))
 		return
 	}
 	if err := s.store.DeleteProject(r.Context(), id); err != nil {
@@ -239,11 +239,11 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	ok200(w)
 }
 
-// requireInstanceScope loads an instance and enforces operation on its project.
-func (s *Server) requireInstanceScope(w http.ResponseWriter, r *http.Request, id, operation string) bool {
-	inst, err := s.store.GetInstance(r.Context(), id)
+// requireAgentScope loads an agent and enforces operation on its project.
+func (s *Server) requireAgentScope(w http.ResponseWriter, r *http.Request, id, operation string) bool {
+	inst, err := s.store.GetAgent(r.Context(), id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "instance not found")
+		writeErr(w, http.StatusNotFound, "agent not found")
 		return false
 	}
 	return s.requireObject(w, r, operation, inst.Project)

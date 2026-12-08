@@ -11,13 +11,13 @@ import (
 // hubEvent is a compact change notification. The UI uses it to refresh visible
 // data; the full resource is fetched through the regular scoped API.
 type hubEvent struct {
-	Type       string    `json:"type"`
-	InstanceID string    `json:"instance_id,omitempty"`
-	AppID      int64     `json:"app_id,omitempty"`
-	Mode       string    `json:"mode,omitempty"`
-	Status     string    `json:"status,omitempty"`
-	Trigger    string    `json:"trigger,omitempty"`
-	At         time.Time `json:"at"`
+	Type    string    `json:"type"`
+	AgentID string    `json:"agent_id,omitempty"`
+	AppID   int64     `json:"app_id,omitempty"`
+	Mode    string    `json:"mode,omitempty"`
+	Status  string    `json:"status,omitempty"`
+	Trigger string    `json:"trigger,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 type eventHub struct {

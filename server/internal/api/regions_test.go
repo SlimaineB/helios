@@ -40,10 +40,10 @@ func TestRegionEndpoints(t *testing.T) {
 		t.Fatalf("get regions: status %d body %s", rec.Code, rec.Body.String())
 	}
 
-	if _, err := st.CreateInstance(ctx, model.Instance{
+	if _, err := st.CreateAgent(ctx, model.Agent{
 		ID: "ins-1", Name: "one", TokenHash: "h1", Region: "eu-west-1",
 	}); err != nil {
-		t.Fatalf("create instance: %v", err)
+		t.Fatalf("create agent: %v", err)
 	}
 	update := `{"name":"eu-west-primary","description":"Paris primary"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/regions/1", strings.NewReader(update))
@@ -53,9 +53,9 @@ func TestRegionEndpoints(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update region: status %d body %s", rec.Code, rec.Body.String())
 	}
-	inst, err := st.GetInstance(ctx, "ins-1")
+	inst, err := st.GetAgent(ctx, "ins-1")
 	if err != nil || inst.Region != "eu-west-primary" {
-		t.Fatalf("instance region after rename = %q err=%v", inst.Region, err)
+		t.Fatalf("agent region after rename = %q err=%v", inst.Region, err)
 	}
 
 	req = httptest.NewRequest(http.MethodDelete, "/api/v1/regions/1", nil)

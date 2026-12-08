@@ -42,8 +42,8 @@ export default function Regions() {
     [regions, search],
   )
 
-  const totalInstances = useMemo(
-    () => regions.reduce((sum, region) => sum + (region.instances || 0), 0),
+  const totalAgents = useMemo(
+    () => regions.reduce((sum, region) => sum + (region.agents || 0), 0),
     [regions],
   )
 
@@ -76,9 +76,9 @@ export default function Regions() {
 
   const askDelete = (region) => setConfirm({
     title: 'Delete region',
-    message: region.instances
-      ? `Delete "${region.name}"? ${region.instances} instance${region.instances === 1 ? '' : 's'} keep this value, but it will no longer be offered in the dropdown.`
-      : `Delete "${region.name}"? It will no longer be offered when registering instances.`,
+    message: region.agents
+      ? `Delete "${region.name}"? ${region.agents} agent${region.agents === 1 ? '' : 's'} keep this value, but it will no longer be offered in the dropdown.`
+      : `Delete "${region.name}"? It will no longer be offered when registering agents.`,
     variant: 'danger',
     onConfirm: () => doDelete(region),
   })
@@ -103,13 +103,13 @@ export default function Regions() {
     <section>
       <h1><MapPin size={22} /> Regions</h1>
       <p className="muted page-intro">
-        Manage the locations offered when registering or editing instances. A region is a free-form
-        label used by the world map and filters; renaming one updates every instance already using it.
+        Manage the locations offered when registering or editing agents. A region is a free-form
+        label used by the world map and filters; renaming one updates every agent already using it.
       </p>
 
       <div className="stats">
         <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{regions.length}</span><span className="stat-label">Regions</span></div>
-        <div className="stat-card"><span className="stat-dot ok" /><span className="stat-num">{totalInstances}</span><span className="stat-label">Assigned instances</span></div>
+        <div className="stat-card"><span className="stat-dot ok" /><span className="stat-num">{totalAgents}</span><span className="stat-label">Assigned agents</span></div>
       </div>
 
       <div className="filters">
@@ -127,7 +127,7 @@ export default function Regions() {
         <div className="empty">
           <p className="muted">
             {regions.length === 0
-              ? 'No regions yet. Add the locations your fleet runs in so they appear in the instance dropdown.'
+              ? 'No regions yet. Add the locations your fleet runs in so they appear in the agent dropdown.'
               : 'No region matches this search.'}
           </p>
           {regions.length === 0 && can('regions', 'create') && (
@@ -141,7 +141,7 @@ export default function Regions() {
               <tr>
                 <th>Region</th>
                 <th>Description</th>
-                <th style={{ width: '130px' }}>Instances</th>
+                <th style={{ width: '130px' }}>Agents</th>
                 <th style={{ width: '140px' }}>Created</th>
                 <th style={{ width: '180px' }}>Actions</th>
               </tr>
@@ -157,8 +157,8 @@ export default function Regions() {
                   </td>
                   <td>{region.description ? region.description : <span className="muted">—</span>}</td>
                   <td>
-                    {region.instances ? (
-                      <span><strong className="mono">{region.instances}</strong> host{region.instances === 1 ? '' : 's'}</span>
+                    {region.agents ? (
+                      <span><strong className="mono">{region.agents}</strong> host{region.agents === 1 ? '' : 's'}</span>
                     ) : (
                       <span className="muted">none</span>
                     )}
@@ -200,7 +200,7 @@ export default function Regions() {
                 onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                 placeholder="eu-west-1, dc-paris-1, us-east…"
               />
-              <span className="sub">Shown in the instance region dropdown, world map and filters.</span>
+              <span className="sub">Shown in the agent region dropdown, world map and filters.</span>
             </label>
             <label>
               Description <span className="muted">(optional)</span>

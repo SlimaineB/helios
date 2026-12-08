@@ -7,7 +7,7 @@
 #
 #   curl -fsSL https://github.com/SlimaineB/helios/releases/latest/download/install.sh \
 #     | sudo sh -s -- agent --server https://hub.example.com \
-#         --token '<instance-token>'
+#         --token '<agent-token>'
 #
 # Set HELIOS_VERSION=v0.1.1 to install a specific release.
 # Set HELIOS_REPO=owner/repo to use a fork.

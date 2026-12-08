@@ -43,7 +43,7 @@ const (
 )
 
 // Target describes a remote host reached over SSH using an Ansible inventory
-// (runner push mode). A nil Target keeps the local connection used by the
+// (SSH mode). A nil Target keeps the local connection used by the
 // installed agent.
 type Target struct {
 	// Inventory is the path to an inventory file or directory.

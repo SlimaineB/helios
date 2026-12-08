@@ -48,22 +48,22 @@ ensure_app() { # name repo → echoes app id
   printf '%s' "$a_id"
 }
 
-instance_id() { api "/api/v1/instances?limit=500" | jq -r --arg n "$1" 'first(.items[] | select(.name==$n) | .id) // empty'; }
+agent_id() { api "/api/v1/agents?limit=500" | jq -r --arg n "$1" 'first(.items[] | select(.name==$n) | .id) // empty'; }
 
-assign_app() { # instance_id app_id
-  api_post "/api/v1/instances/$1/assign" "{}" "{\"app_id\":$2}" >/dev/null || true
+assign_app() { # agent_id app_id
+  api_post "/api/v1/agents/$1/assign" "{}" "{\"app_id\":$2}" >/dev/null || true
 }
 
 apply_baseline() { # prints the current stored apply-run count
   count_apply_runs "$1" "$2"
 }
 
-count_apply_runs() { # instance_id app_id -> number of stored apply runs
-  api "/api/v1/instances/$1/runs?limit=500&mode=apply&app_id=$2" | jq -r '.total'
+count_apply_runs() { # agent_id app_id -> number of stored apply runs
+  api "/api/v1/agents/$1/runs?limit=500&mode=apply&app_id=$2" | jq -r '.total'
 }
 
-app_latest() { # instance_id app_id -> {"status":..,"stuck":..}
-  api "/api/v1/instances/$1?limit=1" | jq -c --argjson app "$2" '.apps[] | select(.application.id==$app) | {status:.latest_check.status, stuck:.stuck, autoheal:.autoheal, last:.last_check_at}'
+app_latest() { # agent_id app_id -> {"status":..,"stuck":..}
+  api "/api/v1/agents/$1?limit=1" | jq -c --argjson app "$2" '.apps[] | select(.application.id==$app) | {status:.latest_check.status, stuck:.stuck, autoheal:.autoheal, last:.last_check_at}'
 }
 
 deadline() { test "$(date +%s)" -lt "$1"; }
@@ -78,8 +78,8 @@ cmd_id="$(ensure_app "$CMD_APP" "$REPO_BASE/cmd.git")"
 echo "binding apps to agents…"
 insts=""
 for g in $GHOST_AGENTS; do
-  iid="$(instance_id "$g")"
-  [ -z "$iid" ] && { echo "instance $g not found" >&2; exit 1; }
+  iid="$(agent_id "$g")"
+  [ -z "$iid" ] && { echo "agent $g not found" >&2; exit 1; }
   assign_app "$iid" "$archive_id"
   assign_app "$iid" "$cmd_id"
   insts="$insts $(printf '%s:%s' "$g" "$iid")"

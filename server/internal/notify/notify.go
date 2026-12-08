@@ -20,16 +20,16 @@ import (
 
 // Event is the JSON payload posted to the webhook.
 type Event struct {
-	Event      string    `json:"event"`
-	Time       time.Time `json:"time"`
-	InstanceID string    `json:"instance_id,omitempty"`
-	AppID      int64     `json:"app_id,omitempty"`
-	AppName    string    `json:"app_name,omitempty"`
-	Mode       string    `json:"mode,omitempty"`
-	Status     string    `json:"status,omitempty"`
-	Trigger    string    `json:"trigger,omitempty"`
-	Commit     string    `json:"commit,omitempty"`
-	Message    string    `json:"message,omitempty"`
+	Event   string    `json:"event"`
+	Time    time.Time `json:"time"`
+	AgentID string    `json:"agent_id,omitempty"`
+	AppID   int64     `json:"app_id,omitempty"`
+	AppName string    `json:"app_name,omitempty"`
+	Mode    string    `json:"mode,omitempty"`
+	Status  string    `json:"status,omitempty"`
+	Trigger string    `json:"trigger,omitempty"`
+	Commit  string    `json:"commit,omitempty"`
+	Message string    `json:"message,omitempty"`
 }
 
 // Notifier posts events to a webhook. A nil *Notifier is a valid disabled

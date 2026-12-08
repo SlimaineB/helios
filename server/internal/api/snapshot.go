@@ -29,9 +29,9 @@ func (s *Server) handleAgentSnapshot(w http.ResponseWriter, r *http.Request) {
 	// A cold mirror can spend minutes in git fetch/archive before the first
 	// byte is written. Extend the response deadline before that work starts.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
-	inst, ok := r.Context().Value(ctxInstance).(model.Instance)
+	inst, ok := r.Context().Value(ctxAgent).(model.Agent)
 	if !ok {
-		writeErr(w, http.StatusUnauthorized, "missing instance context")
+		writeErr(w, http.StatusUnauthorized, "missing agent context")
 		return
 	}
 	appID, err := strconv.ParseInt(r.PathValue("appId"), 10, 64)
@@ -40,7 +40,7 @@ func (s *Server) handleAgentSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.store.GetAssignment(r.Context(), inst.ID, appID); err != nil {
-		writeErr(w, http.StatusForbidden, "application is not assigned to this instance")
+		writeErr(w, http.StatusForbidden, "application is not assigned to this agent")
 		return
 	}
 	app, err := s.store.GetApplication(r.Context(), appID)

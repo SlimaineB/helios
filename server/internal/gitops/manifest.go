@@ -225,8 +225,6 @@ type ApplicationSpec struct {
 	RepoRef         string
 	Branch          string
 	Path            string
-	ExecutionMode   string
-	RunnerTags      []string
 	Tags            []string
 	InventoryPath   string
 	InventorySource string
@@ -262,13 +260,6 @@ func (d Document) Application() (ApplicationSpec, error) {
 	if inventory == "" {
 		inventory = str(d.Spec, "inventory_path")
 	}
-	mode := str(d.Spec, "executionMode")
-	if mode == "" {
-		mode = str(d.Spec, "execution_mode")
-	}
-	if mode == "" {
-		mode = "agent"
-	}
 	source := str(d.Spec, "inventorySource")
 	if source == "" {
 		source = str(d.Spec, "inventory_source")
@@ -296,13 +287,6 @@ func (d Document) Application() (ApplicationSpec, error) {
 		inventoryData = string(b)
 		break
 	}
-	var tags []string
-	for _, key := range []string{"runnerTags", "runner_tags"} {
-		if v, ok := d.Spec[key]; ok {
-			tags = stringList(v)
-			break
-		}
-	}
 	var labels []string
 	for _, key := range []string{"tags", "labels"} {
 		if v, ok := d.Spec[key]; ok {
@@ -317,8 +301,6 @@ func (d Document) Application() (ApplicationSpec, error) {
 		RepoRef:         repoRef,
 		Branch:          strDefault(d.Spec, "branch", "main"),
 		Path:            strDefault(d.Spec, "path", "site.yml"),
-		ExecutionMode:   mode,
-		RunnerTags:      tags,
 		Tags:            labels,
 		InventoryPath:   inventory,
 		InventorySource: source,
@@ -335,7 +317,7 @@ type AssignmentSpec struct {
 	Name        string
 	Project     string
 	Application string
-	Instance    string
+	Agent       string
 	AutoHeal    *bool
 }
 
@@ -344,9 +326,9 @@ func (d Document) Assignment() (AssignmentSpec, error) {
 	if app == "" {
 		app = str(d.Spec, "app")
 	}
-	instance := str(d.Spec, "instance")
-	if app == "" || instance == "" {
-		return AssignmentSpec{}, errors.New("spec.application and spec.instance are required")
+	agent := str(d.Spec, "agent")
+	if app == "" || agent == "" {
+		return AssignmentSpec{}, errors.New("spec.application and spec.agent are required")
 	}
 	var ah *bool
 	if v, ok := d.Spec["autoHeal"]; ok && v != nil {
@@ -360,7 +342,7 @@ func (d Document) Assignment() (AssignmentSpec, error) {
 		Name:        d.Metadata.Name,
 		Project:     d.project(),
 		Application: app,
-		Instance:    instance,
+		Agent:       agent,
 		AutoHeal:    ah,
 	}, nil
 }

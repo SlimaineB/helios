@@ -47,7 +47,7 @@ helios-airgap-v0.1.1-debian12-amd64.tar.gz.sha256
 
 Each bundle contains:
 
-- the matching `helios-server`, `helios-agent` and `helios-runner` release tarballs;
+- the matching `helios-server` and `helios-agent` release tarballs;
 - a local APT or DNF repository with `git`, `python3`, `ca-certificates`,
   `tar`, `curl` and SSH client packages;
 - a self-contained Ansible virtualenv (`ansible-core` + `ansible.posix`);
@@ -94,17 +94,17 @@ arch=$(uname -m)
 case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
 curl -fsSLO "https://hub.example.com/downloads/helios-agent-linux-${arch}.tar.gz"
 tar -xzf "helios-agent-linux-${arch}.tar.gz"
-sudo ./install-agent.sh --server https://hub.example.com --token '<instance-token>'
+sudo ./install-agent.sh --server https://hub.example.com --token '<agent-token>'
 ```
 
 ### Agent
 
-Register the instance in the hub UI first, then run on the managed host:
+Register the agent in the hub UI first, then run on the managed host:
 
 ```sh
 sudo ./install-airgap.sh agent \
   --server https://hub.example.com \
-  --token '<instance-token>'
+  --token '<agent-token>'
 ```
 
 This installs the OS packages, extracts Ansible to `/opt/helios/ansible`, writes
@@ -116,17 +116,17 @@ for OS packages and the systemd unit. For a no-root setup, make Ansible availabl
 to that user and follow the
 [Rootless install](INSTALL.md#rootless-install-no-root).
 
-Agentless hosts do not run the agent at all: run `helios-runner` on a machine
-that can reach them over SSH, mark the application as runner mode with matching
-tags, and choose an inventory source. The bundle includes the runner tarball,
-`helios-runner.service` and `runner.env.example`. See [Runners](RUNNERS.md).
+Agentless hosts do not run the agent at all: install the normal agent on a
+controller/bastion that can reach them over SSH and give the application an
+inventory source. Nothing is installed on the managed hosts. See
+[Inventory](INVENTORY.md).
 
 If the host is already provisioned with the required packages and Ansible:
 
 ```sh
 sudo ./install-airgap.sh --skip-os-packages agent \
   --server https://hub.example.com \
-  --token '<instance-token>' \
+  --token '<agent-token>' \
   --ansible-bin /path/to/ansible-playbook
 ```
 

@@ -4,7 +4,7 @@
 #   sudo ./install-agent.sh \
 #     --server https://hub.example.com \
 #     --token <bootstrap-token> \
-#     [--instance-id abcd1234] \
+#     [--agent-id abcd1234] \
 #     [--binary ./helios-agent-linux-amd64] \
 #     [--ansible-bin /opt/helios/ansible/bin/ansible-playbook] \
 #     [--download-url https://…/helios-agent-<ver>.tar.gz] \
@@ -25,7 +25,7 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 SERVER=""
 TOKEN=""
-INSTANCE_ID=""
+AGENT_ID=""
 STATE_DIR=/var/lib/helios
 AUTOHEAL=1
 MAX_CONCURRENT_APPS=4
@@ -41,8 +41,8 @@ usage() {
 Usage: install-agent.sh --server URL --token TOKEN [options]
 
   --server URL             hub base URL, e.g. https://hub.example.com
-  --token TOKEN            instance token (shown once at registration)
-  --instance-id ID         canonical instance id (default: auto)
+  --token TOKEN            agent token (shown once at registration)
+  --agent-id ID         canonical agent id (default: auto)
   --state-dir DIR          agent state directory (default: /var/lib/helios)
   --autoheal 0|1           apply on drift (default: 1)
   --max-concurrent N       parallel apps per pass (default: 4)
@@ -60,7 +60,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --server) SERVER=$2; shift 2 ;;
         --token) TOKEN=$2; shift 2 ;;
-        --instance-id) INSTANCE_ID=$2; shift 2 ;;
+        --agent-id) AGENT_ID=$2; shift 2 ;;
         --state-dir) STATE_DIR=$2; shift 2 ;;
         --autoheal) AUTOHEAL=$2; shift 2 ;;
         --max-concurrent) MAX_CONCURRENT_APPS=$2; shift 2 ;;
@@ -165,7 +165,7 @@ write_config() {
     cat > /etc/helios/agent.yaml <<EOF
 server: ${SERVER}
 token: ${TOKEN}
-instance_id: ${INSTANCE_ID}
+agent_id: ${AGENT_ID}
 state_dir: ${STATE_DIR}
 poll_interval: ${POLL_INTERVAL}
 max_concurrent_apps: ${MAX_CONCURRENT_APPS}

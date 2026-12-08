@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Seed a Helios hub with a demo dataset covering the supported scenarios.
 
-The script talks to a running hub over its operator/agent/runner APIs. It also
+The script talks to a running hub over its operator and agent APIs. It also
 creates local Git repositories (application repo + GitOps config repo) under
 --workdir, so it works without any external service.
 
 Usage:
   python3 hack/seed-demo.py --url http://localhost:8080 \
       --user admin --password helios-demo-2026 \
-      --runner-token demo-runner-token
 
 Run it against a fresh database: names are unique and the script does not
 delete existing resources.
@@ -47,14 +46,13 @@ class APIError(RuntimeError):
 
 
 class Hub:
-    def __init__(self, url, user, password, runner_token):
+    def __init__(self, url, user, password):
         self.url = url.rstrip("/")
         self.user = user
         self.password = password
-        self.runner_token = runner_token
         self.basic = base64.b64encode(f"{user}:{password}".encode()).decode()
 
-    def request(self, method, path, body=None, token=None, runner_id=None,
+    def request(self, method, path, body=None, token=None,
                 expect=(200, 201, 204), basic=True):
         data = None
         headers = {"Accept": "application/json"}
@@ -65,8 +63,6 @@ class Hub:
             headers["Authorization"] = "Basic " + self.basic
         elif token:
             headers["Authorization"] = "Bearer " + token
-        if runner_id:
-            headers["X-Helios-Runner-ID"] = runner_id
         req = urllib.request.Request(self.url + path, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
@@ -89,10 +85,6 @@ class Hub:
 
     def agent(self, token, method, path, body=None, expect=(200, 201, 204)):
         return self.request(method, path, body, token=token, basic=False, expect=expect)
-
-    def runner(self, method, path, body=None, runner_id=None, expect=(200, 201, 204)):
-        return self.request(method, path, body, token=self.runner_token, basic=False,
-                            runner_id=runner_id, expect=expect)
 
 
 def git(repo, *args):
@@ -213,7 +205,7 @@ ansible_python_interpreter=/usr/bin/python3
     return repo, first, second
 
 
-def build_config_repo(workdir, app_repo, instance_id):
+def build_config_repo(workdir, app_repo, agent_id):
     repo = init_repo(workdir / "config-repo")
     write(repo / "project.yaml", """\
 apiVersion: helios.dev/v1alpha1
@@ -257,8 +249,6 @@ spec:
   repoURL: {app_repo.as_uri()}
   branch: main
   path: ansible/site.yml
-  executionMode: runner
-  runnerTags: [eu, web]
   inventorySource: repo
   inventoryPath: inventory/hosts.ini
   ignorePaths: |
@@ -276,8 +266,6 @@ spec:
   repoURL: {app_repo.as_uri()}
   branch: main
   path: ansible/legacy.yml
-  executionMode: runner
-  runnerTags: [sandbox, legacy]
   inventorySource: repo
   inventoryPath: inventory/dir
 ---
@@ -290,8 +278,6 @@ spec:
   repoURL: {app_repo.as_uri()}
   branch: main
   path: ansible/site.yml
-  executionMode: runner
-  runnerTags: [eu, db]
   inventorySource: hub
   inventory:
     groups:
@@ -318,8 +304,6 @@ spec:
   repoURL: {app_repo.as_uri()}
   branch: main
   path: ansible/site.yml
-  executionMode: runner
-  runnerTags: [eu]
   inventorySource: hub
   inventory:
     groups: []
@@ -332,7 +316,7 @@ metadata:
   project: gitops
 spec:
   application: gitops-web
-  instance: {instance_id}
+  agent: {agent_id}
   autoHeal: true
 """)
     commit(repo, "Seed GitOps demo")
@@ -377,32 +361,32 @@ def ensure_repository(hub, name, url, project):
         raise
 
 
-def create_instance(hub, name, project, region, tags):
-    out = hub.op("POST", "/api/v1/instances", {
+def create_agent(hub, name, project, region, tags):
+    out = hub.op("POST", "/api/v1/agents", {
         "name": name,
         "project": project,
         "region": region,
         "tags": tags,
     })
-    out["instance"]["token"] = out["token"]
-    return out["instance"]
+    out["agent"]["token"] = out["token"]
+    return out["agent"]
 
 
 def create_app(hub, body):
     return hub.op("POST", "/api/v1/applications", body)
 
 
-def assign(hub, instance, app):
-    hub.op("POST", f"/api/v1/instances/{instance['id']}/assign", {"app_id": app["id"]})
+def assign(hub, agent, app):
+    hub.op("POST", f"/api/v1/agents/{agent['id']}/assign", {"app_id": app["id"]})
 
 
-def set_assignment_autoheal(hub, instance, app, enabled):
-    hub.op("PUT", f"/api/v1/instances/{instance['id']}/assign/{app['id']}/autoheal",
+def set_assignment_autoheal(hub, agent, app, enabled):
+    hub.op("PUT", f"/api/v1/agents/{agent['id']}/assign/{app['id']}/autoheal",
            {"enabled": enabled})
 
 
-def set_assignment_revision(hub, instance, app, revision):
-    hub.op("PUT", f"/api/v1/instances/{instance['id']}/assign/{app['id']}/revision",
+def set_assignment_revision(hub, agent, app, revision):
+    hub.op("PUT", f"/api/v1/agents/{agent['id']}/assign/{app['id']}/revision",
            {"revision": revision})
 
 
@@ -410,21 +394,21 @@ def set_app_vars(hub, app, items):
     hub.op("PUT", f"/api/v1/applications/{app['id']}/variables", {"items": items})
 
 
-def set_assignment_vars(hub, instance, app, items):
-    hub.op("PUT", f"/api/v1/instances/{instance['id']}/assign/{app['id']}/variables",
+def set_assignment_vars(hub, agent, app, items):
+    hub.op("PUT", f"/api/v1/agents/{agent['id']}/assign/{app['id']}/variables",
            {"items": items})
 
 
-def checkin(hub, instance):
-    return hub.agent(instance["token"], "POST", "/api/v1/agent/checkin", {
+def checkin(hub, agent):
+    return hub.agent(agent["token"], "POST", "/api/v1/agent/checkin", {
         "version": "demo-seed",
-        "hostname": instance["name"],
+        "hostname": agent["name"],
         "platform": "linux",
         "poll_interval": 30,
     })
 
 
-def status(hub, instance, app, mode, state, trigger="seed", started=None, finished=None,
+def status(hub, agent, app, mode, state, trigger="seed", started=None, finished=None,
            summary=None, changed=None, output="", diff="", resources=None):
     body = {
         "app_id": app["id"],
@@ -444,59 +428,16 @@ def status(hub, instance, app, mode, state, trigger="seed", started=None, finish
         "started_at": started or minutes_ago(5),
         "finished_at": finished or minutes_ago(4),
     }
-    hub.agent(instance["token"], "POST", "/api/v1/agent/status", body)
+    hub.agent(agent["token"], "POST", "/api/v1/agent/status", body)
 
 
-def queue(hub, instance, app, action):
-    return hub.op("POST", f"/api/v1/instances/{instance['id']}/{action}", {"app_id": app["id"]})
+def queue(hub, agent, app, action):
+    return hub.op("POST", f"/api/v1/agents/{agent['id']}/{action}", {"app_id": app["id"]})
 
 
-def complete_command(hub, instance, cmd, state="done", result="ok", commit=""):
-    hub.agent(instance["token"], "POST", f"/api/v1/agent/commands/{cmd['id']}/result",
+def complete_command(hub, agent, cmd, state="done", result="ok", commit=""):
+    hub.agent(agent["token"], "POST", f"/api/v1/agent/commands/{cmd['id']}/result",
               {"status": state, "result": result, "commit": commit})
-
-
-def heartbeat(hub, runner_id, tags, version="demo-seed"):
-    hub.runner("POST", "/api/v1/runner/heartbeat",
-               {"runner_id": runner_id, "tags": tags, "version": version})
-
-
-def runner_job(hub, app, mode, status=None, runner_id=None, tags=None, *, started=None,
-               finished=None, summary=None, changed=None, output="", diff=""):
-    """Queue a job, claim it with a matching runner and optionally report it.
-
-    status=None leaves the job queued. status="running" claims it without
-    reporting. Any other status reports the result.
-    """
-    job = hub.op("POST", f"/api/v1/applications/{app['id']}/run", {"mode": mode},
-                 expect=(200, 201, 202))
-    if status is None:
-        return job
-    claimed = hub.runner("POST", "/api/v1/runner/jobs/claim",
-                         {"runner_id": runner_id, "tags": tags}, expect=(200, 204))
-    if not claimed:
-        raise APIError(f"no runner claimed {app['name']} job {job['id']}")
-    job = claimed["job"]
-    if status == "running":
-        return job
-    body = {
-        "runner_id": runner_id,
-        "status": status,
-        "error": "" if status != "failed" else (output or "playbook failed"),
-        "commit_before": app.get("_first_commit", ""),
-        "commit_after": app.get("_second_commit", ""),
-        "commit_msg": "demo commit",
-        "summary": summary or {"ok": 1, "changed": 0, "failed": 0},
-        "changed_tasks": changed or [],
-        "output_tail": output,
-        "output": output,
-        "output_text": output,
-        "diff": diff,
-        "resources": [],
-        "started_at": started or minutes_ago(5),
-        "finished_at": finished or minutes_ago(4),
-    }
-    return hub.runner("POST", f"/api/v1/runner/jobs/{job['id']}/result", body)
 
 
 def main():
@@ -505,13 +446,12 @@ def main():
     parser.add_argument("--url", default=os.environ.get("HELIOS_URL", "http://localhost:8080"))
     parser.add_argument("--user", default=os.environ.get("HELIOS_OPERATOR_USER", "admin"))
     parser.add_argument("--password", default=os.environ.get("HELIOS_OPERATOR_PASSWORD", "helios-demo-2026"))
-    parser.add_argument("--runner-token", default=os.environ.get("HELIOS_RUNNER_TOKEN", "demo-runner-token"))
     parser.add_argument("--workdir", default="/tmp/helios-seed")
     args = parser.parse_args()
 
     workdir = pathlib.Path(args.workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
-    hub = Hub(args.url, args.user, args.password, args.runner_token)
+    hub = Hub(args.url, args.user, args.password)
 
     def say(message):
         print(f"\n==> {message}")
@@ -540,21 +480,20 @@ def main():
     ensure_repository(hub, "payments-infra", app_url, "payments")
     ensure_repository(hub, "sandbox-infra", app_url, "sandbox")
 
-    say("Creating agent instances")
-    agent_eu_1 = create_instance(hub, "agent-eu-01", "platform", "eu-west-1", ["prod", "web", "linux"])
-    agent_eu_2 = create_instance(hub, "agent-eu-02", "platform", "eu-west-1", ["prod", "web", "offline"])
-    agent_us_1 = create_instance(hub, "agent-us-01", "payments", "us-east-1", ["prod", "api", "linux"])
-    agent_sandbox = create_instance(hub, "agent-sandbox-01", "sandbox", "dc-paris", ["dev", "legacy"])
-    gitops_agent = create_instance(hub, "gitops-agent-01", "gitops", "dc-paris", ["gitops", "agent"])
+    say("Creating agents")
+    agent_eu_1 = create_agent(hub, "agent-eu-01", "platform", "eu-west-1", ["prod", "web", "linux"])
+    agent_eu_2 = create_agent(hub, "agent-eu-02", "platform", "eu-west-1", ["prod", "web", "offline"])
+    agent_us_1 = create_agent(hub, "agent-us-01", "payments", "us-east-1", ["prod", "api", "linux"])
+    agent_sandbox = create_agent(hub, "agent-sandbox-01", "sandbox", "dc-paris", ["dev", "legacy"])
+    gitops_agent = create_agent(hub, "gitops-agent-01", "gitops", "dc-paris", ["gitops", "agent"])
 
     # One host explicitly opts out of autoheal at the host level.
-    hub.op("PUT", f"/api/v1/instances/{agent_sandbox['id']}/autoheal", {"enabled": False})
+    hub.op("PUT", f"/api/v1/agents/{agent_sandbox['id']}/autoheal", {"enabled": False})
 
     say("Creating applications")
     web = create_app(hub, {
         "name": "web", "project": "platform", "repo_url": app_url,
         "branch": "main", "path": "ansible/site.yml",
-        "execution_mode": "runner", "runner_tags": ["eu", "web"],
         "inventory_source": "repo", "inventory_path": "inventory/hosts.ini",
         "autoheal": False, "sync_interval": 0,
         "ignore_paths": "copy /etc/motd\nwrite /etc/nginx/*",
@@ -566,7 +505,6 @@ def main():
     api = create_app(hub, {
         "name": "api", "project": "payments", "repo_url": app_url,
         "branch": "main", "path": "ansible/api.yml",
-        "execution_mode": "agent",
         "autoheal": False, "sync_interval": 60,
         "vars": json.dumps({"env": "production"}),
     })
@@ -576,7 +514,6 @@ def main():
     flaky = create_app(hub, {
         "name": "flaky", "project": "payments", "repo_url": app_url,
         "branch": "main", "path": "ansible/api.yml",
-        "execution_mode": "agent",
         "autoheal": True, "sync_interval": 10,
         "vars": "{}",
     })
@@ -586,7 +523,6 @@ def main():
     legacy = create_app(hub, {
         "name": "legacy", "project": "sandbox", "repo_url": app_url,
         "branch": "main", "path": "ansible/legacy.yml",
-        "execution_mode": "runner", "runner_tags": ["sandbox", "legacy"],
         "inventory_source": "repo", "inventory_path": "inventory/dir",
         "autoheal": False, "sync_interval": 0,
         "vars": "{}",
@@ -597,7 +533,6 @@ def main():
     agent_only = create_app(hub, {
         "name": "agent-only", "project": "platform", "repo_url": app_url,
         "branch": "main", "path": "ansible/site.yml",
-        "execution_mode": "agent",
         "autoheal": False, "sync_interval": 0,
         "ignore_paths": "templates/*.j2",
         "vars": "{}",
@@ -618,7 +553,6 @@ def main():
     db = create_app(hub, {
         "name": "db", "project": "platform", "repo_url": app_url,
         "branch": "main", "path": "ansible/site.yml",
-        "execution_mode": "runner", "runner_tags": ["eu", "db"],
         "inventory_source": "hub", "inventory_path": "",
         "inventory_data": json.dumps(hub_inventory),
         "autoheal": False, "sync_interval": 0, "vars": "{}",
@@ -629,7 +563,6 @@ def main():
     empty_hub = create_app(hub, {
         "name": "empty-hub", "project": "platform", "repo_url": app_url,
         "branch": "main", "path": "ansible/site.yml",
-        "execution_mode": "runner", "runner_tags": ["eu"],
         "inventory_source": "hub", "inventory_path": "",
         "inventory_data": json.dumps({"groups": []}),
         "autoheal": False, "sync_interval": 0, "vars": "{}",
@@ -654,8 +587,8 @@ def main():
     say("Creating assignments and overrides")
     assign(hub, agent_us_1, api)
     assign(hub, agent_us_1, flaky)
-    for instance in (agent_eu_1, agent_eu_2):
-        assign(hub, instance, agent_only)
+    for agent in (agent_eu_1, agent_eu_2):
+        assign(hub, agent, agent_only)
 
     # The api host is pinned to the first commit (rollback demo).
     set_assignment_revision(hub, agent_us_1, api, first_commit)
@@ -680,22 +613,18 @@ def main():
     gitops_app["_first_commit"] = first_commit
     gitops_app["_second_commit"] = second_commit
 
-    say("Simulating agents, runners, runs and drift")
-    heartbeat(hub, "runner-eu-1", ["eu", "web", "db", "linux"])
-    heartbeat(hub, "runner-us-1", ["us", "api", "linux"])
-    heartbeat(hub, "runner-onprem-1", ["sandbox", "legacy"])
-    hub.op("PUT", "/api/v1/runners/runner-eu-1",
-           {"tags": ["eu", "web", "db", "linux"], "max_parallel": 4})
-    hub.op("PUT", "/api/v1/runners/runner-us-1",
-           {"tags": ["us", "api", "linux"], "max_parallel": 2})
-    hub.op("PUT", "/api/v1/runners/runner-onprem-1",
-           {"tags": ["sandbox", "legacy"], "max_parallel": 1})
-
+    say("Simulating agents, runs and drift")
     checkin(hub, agent_eu_1)
     checkin(hub, agent_us_1)
     checkin(hub, agent_sandbox)
     checkin(hub, gitops_agent)
     # agent-eu-02 stays offline on purpose.
+
+    # SSH inventory apps run from a controller agent.
+    assign(hub, agent_eu_1, web)
+    assign(hub, agent_eu_1, db)
+    assign(hub, agent_eu_1, empty_hub)
+    assign(hub, agent_sandbox, legacy)
 
     # Healthy agent-only app.
     status(hub, agent_eu_1, agent_only, "check", "ok",
@@ -720,28 +649,30 @@ def main():
                changed=[{"task": "Restart demo service", "host": "api-1"}],
                output="PLAY RECAP: ok=2 changed=1 failed=0 (still drifting)")
 
-    # Runner fleet: one drift, one success, one in flight and one queued.
-    runner_job(hub, web, "check", "drift", "runner-eu-1", ["eu", "web"],
-               started=minutes_ago(12), finished=minutes_ago(11),
-               summary={"ok": 4, "changed": 2, "failed": 0},
-               changed=[
-                   {"task": "Write motd", "host": "web-1"},
-                   {"task": "Reload nginx", "host": "web-1"},
-               ],
-               output="PLAY RECAP: ok=4 changed=2 failed=0",
-               diff="--- before\n+++ after\n@@ motd @@\n-Managed by Helios\n+Managed by Helios (drift)")
-    runner_job(hub, web, "check", "ok", "runner-eu-1", ["eu", "web"],
-               started=minutes_ago(8), finished=minutes_ago(7),
-               output="PLAY RECAP: ok=4 changed=0 failed=0")
-    runner_job(hub, web, "apply", "running", "runner-eu-1", ["eu", "web"])
-    runner_job(hub, db, "check", "ok", "runner-eu-1", ["eu", "db"],
-               started=minutes_ago(6), finished=minutes_ago(5),
-               output="PLAY RECAP: ok=3 changed=0 failed=0")
-    runner_job(hub, legacy, "check", "failed", "runner-onprem-1", ["sandbox", "legacy"],
-               started=minutes_ago(10), finished=minutes_ago(9),
-               summary={"ok": 0, "changed": 0, "failed": 1},
-               output="[WARNING]: Could not match supplied host pattern, ignoring: legacy-1")
-    runner_job(hub, web, "check", status=None)
+    # SSH inventory apps: drift, success and a failure over SSH.
+    status(hub, agent_eu_1, web, "check", "drift",
+           started=minutes_ago(12), finished=minutes_ago(11),
+           summary={"ok": 4, "changed": 2, "failed": 0},
+           changed=[
+               {"task": "Write motd", "host": "web-1"},
+               {"task": "Reload nginx", "host": "web-1"},
+           ],
+           output="PLAY RECAP: ok=4 changed=2 failed=0",
+           diff="--- before\n+++ after\n@@ motd @@\n-Managed by Helios\n+Managed by Helios (drift)")
+    status(hub, agent_eu_1, web, "check", "ok",
+           started=minutes_ago(8), finished=minutes_ago(7),
+           output="PLAY RECAP: ok=4 changed=0 failed=0")
+    status(hub, agent_eu_1, web, "apply", "ok",
+           started=minutes_ago(6), finished=minutes_ago(5),
+           summary={"ok": 4, "changed": 2, "failed": 0},
+           output="PLAY RECAP: ok=4 changed=2 failed=0")
+    status(hub, agent_eu_1, db, "check", "ok",
+           started=minutes_ago(6), finished=minutes_ago(5),
+           output="PLAY RECAP: ok=3 changed=0 failed=0")
+    status(hub, agent_sandbox, legacy, "check", "failed",
+           started=minutes_ago(10), finished=minutes_ago(9),
+           summary={"ok": 0, "changed": 0, "failed": 1},
+           output="[WARNING]: Could not match supplied host pattern, ignoring: legacy-1")
 
     status(hub, gitops_agent, gitops_app, "check", "ok",
            started=minutes_ago(4), finished=minutes_ago(3),
@@ -796,16 +727,13 @@ def main():
 
     say("Verifying the dataset")
     apps = hub.op("GET", "/api/v1/applications")
-    instances = hub.op("GET", "/api/v1/instances?limit=500")["items"]
+    agents = hub.op("GET", "/api/v1/agents?limit=500")["items"]
     drift = hub.op("GET", "/api/v1/drift")
-    fleet = hub.op("GET", "/api/v1/runners")
     print(f"    projects:    {len(hub.op('GET', '/api/v1/projects'))}")
     print(f"    regions:     {len(hub.op('GET', '/api/v1/regions'))}")
     print(f"    repositories:{len(hub.op('GET', '/api/v1/repositories'))}")
-    print(f"    instances:   {len(instances)}")
+    print(f"    agents:      {len(agents)}")
     print(f"    applications:{len(apps)}")
-    print(f"    runners:     {fleet['summary']['runners']} ({fleet['summary']['online']} online)")
-    print(f"    runner jobs: {len(fleet['jobs'])} ({fleet['summary']['queued']} queued, {fleet['summary']['running']} running)")
     drift_total = len(drift) if isinstance(drift, list) else drift.get("total", 0)
     print(f"    drift items: {drift_total}")
 
@@ -813,13 +741,12 @@ def main():
 Demo dataset ready on {hub.url}
 
   Applications: web, api, flaky, db, legacy, agent-only, empty-hub, gitops-web
-  GitOps:       gitops-web (agent) + web, legacy, db, empty-hub (runner)
-  Instances:    agent-eu-01/02, agent-us-01, agent-sandbox-01, gitops-agent-01
-  Runners:      runner-eu-1, runner-us-1, runner-onprem-1
-  Scenarios:    agent/runner modes, repo/hub inventories, tagged jobs, GitOps,
+  GitOps:       gitops-web + web, legacy, db, empty-hub
+  Agents:       agent-eu-01/02, agent-us-01, agent-sandbox-01, gitops-agent-01
+  Scenarios:    local/SSH inventory execution, repo/hub inventories, GitOps,
                 secrets, per-host overrides, pinned revision, drift, failure,
                 stuck autoheal, offline host, pending command, sync windows,
-                RBAC example, queued/running jobs.
+                RBAC example.
 
   Open: {hub.url}/applications
   Login: {args.user} / {args.password}

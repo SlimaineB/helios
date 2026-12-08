@@ -10,9 +10,9 @@ import (
 
 const imdsBase = "http://169.254.169.254/latest"
 
-// InstanceID fetches the EC2 instance-id via IMDSv2 (with IMDSv1 fallback).
+// AgentID fetches the EC2 agent-id via IMDSv2 (with IMDSv1 fallback).
 // Returns "" without error when not running on EC2.
-func InstanceID(ctx context.Context, client *http.Client) (string, error) {
+func AgentID(ctx context.Context, client *http.Client) (string, error) {
 	c := client
 	if c == nil {
 		c = &http.Client{Timeout: 3 * time.Second}
@@ -32,7 +32,7 @@ func InstanceID(ctx context.Context, client *http.Client) (string, error) {
 	}
 
 	get := func() (string, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, imdsBase+"/meta-data/instance-id", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, imdsBase+"/meta-data/agent-id", nil)
 		if err != nil {
 			return "", err
 		}

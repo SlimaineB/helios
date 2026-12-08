@@ -30,19 +30,19 @@ run the additive migrations.
   Unset timestamps are the empty string unless the column is nullable.
 - **Booleans** are `INTEGER` values `0` or `1`. `assignments.autoheal` is
   nullable: `NULL` means "inherit the application setting", while `0`/`1` is an
-  explicit per-instance override.
+  explicit per-agent override.
 - **Integer IDs** are `INTEGER PRIMARY KEY AUTOINCREMENT` in SQLite and
-  `BIGSERIAL` in PostgreSQL. `instances.id` is an opaque `TEXT` identifier
+  `BIGSERIAL` in PostgreSQL. `agents.id` is an opaque `TEXT` identifier
   generated at registration.
 - **JSON values** such as `applications.vars`, `runs.summary`,
   `runs.changed_tasks` and `runs.resources` are stored as `TEXT` and decoded by
   the server. They are not decomposed into child tables.
 - **Projects** are logical names, not foreign keys. The empty project name is
   the implicit global/default scope. Renaming a project cascades to
-  `applications.project` and `instances.project`.
-- **Regions** are an operator-managed catalog. `instances.region` stores the
+  `applications.project` and `agents.project`.
+- **Regions** are an operator-managed catalog. `agents.region` stores the
   region name as text, not a foreign key; renaming a region cascades to
-  instances already using it.
+  agents already using it.
 - **Repository credentials** are matched to applications by
   `(applications.project, applications.repo_url)` ->
   `(repositories.project, repositories.url)`; this is a logical reference,
@@ -50,15 +50,15 @@ run the additive migrations.
 
 ## Relationships
 
-- `instances` 1—N `assignments` N—1 `applications`
+- `agents` 1—N `assignments` N—1 `applications`
 - `applications` 1—N `variables`
-- `instances` 1—N `assignment_variables` N—1 `applications`
-- `instances.project` and `applications.project` refer to `projects.name`
+- `agents` 1—N `assignment_variables` N—1 `applications`
+- `agents.project` and `applications.project` refer to `projects.name`
   logically.
 - `(applications.project, applications.repo_url)` refers to
   `(repositories.project, repositories.url)` logically.
 - `runs`, `commands` and `audit_log` are history/queue tables with no foreign
-  keys. Their rows are retained even when an instance or application is
+  keys. Their rows are retained even when an agent or application is
   deleted.
 - `sync_windows.app_id = 0` applies to all applications; a non-zero value is a
   logical reference to one application.
@@ -73,14 +73,14 @@ run the additive migrations.
 
 ## Tables
 
-### `instances`
+### `agents`
 
 Registered agents. The bootstrap token is shown once and only its SHA-256 hash
 is persisted.
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `TEXT` PK | Opaque instance ID |
+| `id` | `TEXT` PK | Opaque agent ID |
 | `name` | `TEXT NOT NULL` | Display name |
 | `token_hash` | `TEXT NOT NULL UNIQUE` | Hex SHA-256 of the agent token |
 | `version` | `TEXT NOT NULL DEFAULT ''` | Last reported agent version |
@@ -92,8 +92,9 @@ is persisted.
 | `project` | `TEXT NOT NULL DEFAULT ''` | Logical project scope |
 | `region` | `TEXT NOT NULL DEFAULT ''` | Operator-defined location label |
 | `tags` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of operator labels (`prod`, `team-a`, …) |
-| `execution_mode` | `TEXT NOT NULL DEFAULT 'agent'` | Legacy SSH-instance column; new rows are always `agent` |
-| `inventory_host` | `TEXT NOT NULL DEFAULT ''` | Legacy SSH-instance column; unused |
+| `autoheal` | `INTEGER NOT NULL DEFAULT 1` | Default autoheal flag (`0`/`1`) |
+| `poll_interval` | `INTEGER NOT NULL DEFAULT 0` | Seconds between checkins; `0` uses the agent default |
+| `host_info` | `TEXT NOT NULL DEFAULT '{}'` | Reported CPU, memory, OS and toolchain |
 | `created_at` | `TEXT NOT NULL` | Registration timestamp |
 
 ### `applications`
@@ -110,8 +111,6 @@ An Ansible repository, playbook path and desired git revision.
 | `inventory_path` | `TEXT NOT NULL DEFAULT ''` | Inventory file/directory inside the repo (`inventory_source=repo`) |
 | `inventory_source` | `TEXT NOT NULL DEFAULT 'repo'` | `repo` or `hub` |
 | `inventory_data` | `TEXT NOT NULL DEFAULT '{}'` | JSON inventory document for `hub` source |
-| `execution_mode` | `TEXT NOT NULL DEFAULT 'agent'` | `agent` or `runner` |
-| `runner_tags` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of tags required to run jobs |
 | `tags` | `TEXT NOT NULL DEFAULT '[]'` | JSON array of free-form labels for organizing/searching apps |
 | `vars` | `TEXT NOT NULL DEFAULT '{}'` | Legacy JSON extra-vars object |
 | `autoheal` | `INTEGER NOT NULL DEFAULT 0` | Default autoheal flag (`0`/`1`) |
@@ -146,12 +145,12 @@ with different credentials.
 
 ### `assignments`
 
-The many-to-many link between an instance and an application, plus per-instance
+The many-to-many link between an agent and an application, plus per-agent
 healing and revision state.
 
 | Column | Type | Notes |
 |---|---|---|
-| `instance_id` | `TEXT NOT NULL` | FK to `instances.id`, `ON DELETE CASCADE` |
+| `agent_id` | `TEXT NOT NULL` | FK to `agents.id`, `ON DELETE CASCADE` |
 | `app_id` | integer `NOT NULL` | FK to `applications.id`, `ON DELETE CASCADE` |
 | `autoheal` | `INTEGER NULL` | `NULL` = inherit, `0`/`1` = override |
 | `last_check_at` | `TEXT NOT NULL DEFAULT ''` | Last completed check timestamp |
@@ -161,7 +160,7 @@ healing and revision state.
 | `target_revision` | `TEXT NOT NULL DEFAULT ''` | Pinned revision for rollback; empty tracks `applications.branch` |
 | `created_at` | `TEXT NOT NULL` | Assignment timestamp |
 
-Primary key: `(instance_id, app_id)`.
+Primary key: `(agent_id, app_id)`.
 
 ### `variables`
 
@@ -178,64 +177,28 @@ Primary key: `(app_id, key)`.
 
 ### `assignment_variables`
 
-Per-instance overrides of application variables. They take precedence over
+Per-agent overrides of application variables. They take precedence over
 `variables` for that assignment.
 
 | Column | Type | Notes |
 |---|---|---|
-| `instance_id` | `TEXT NOT NULL` | FK to `instances.id`, `ON DELETE CASCADE` |
+| `agent_id` | `TEXT NOT NULL` | FK to `agents.id`, `ON DELETE CASCADE` |
 | `app_id` | integer `NOT NULL` | FK to `applications.id`, `ON DELETE CASCADE` |
 | `key` | `TEXT NOT NULL` | Variable name |
 | `value` | `TEXT NOT NULL` | Value, stored as text |
 | `is_secret` | `INTEGER NOT NULL DEFAULT 0` | Redact value in operator API responses |
 
-Primary key: `(instance_id, app_id, key)`.
-
-### `runners`
-
-Registered `helios-runner` workers. Rows are upserted by heartbeat and can also
-be created/edited/deleted by operators. Liveness is computed from `last_seen`,
-so there is no status column to clean up.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `TEXT` PK | Runner identity (`--runner-id` or generated) |
-| `tags` | `TEXT NOT NULL DEFAULT '[]'` | JSON array advertised by the runner |
-| `max_parallel` | `INTEGER NOT NULL DEFAULT 2` | Hub-side limit for simultaneously running jobs |
-| `version` | `TEXT NOT NULL DEFAULT ''` | Reported runner version |
-| `runtime` | `TEXT NOT NULL DEFAULT '{}'` | Best-effort toolchain (Ansible/Python versions, collections) as JSON |
-| `last_seen` | `TEXT NOT NULL` | Last heartbeat |
-| `created_at` | `TEXT NOT NULL` | First registration |
-
-### `runner_jobs`
-
-Queue for runner-mode applications. One row per check/apply request.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | integer PK | Job ID (`BIGSERIAL` on PostgreSQL) |
-| `app_id` | integer `NOT NULL` | Logical application reference |
-| `mode` | `TEXT NOT NULL` | `check` or `apply` |
-| `trigger` | `TEXT NOT NULL DEFAULT 'manual'` | e.g. manual |
-| `status` | `TEXT NOT NULL` | `queued`, `running`, `ok`, `drift` or `failed` |
-| `required_tags` | `TEXT NOT NULL DEFAULT '[]'` | JSON array copied from the application |
-| `runner_id` | `TEXT NOT NULL DEFAULT ''` | Claiming runner while `running` |
-| `claimed_at` | `TEXT NULL` | Claim timestamp; stale running jobs are requeued after 30 minutes |
-| `finished_at` | `TEXT NULL` | Completion timestamp |
-| `run_id` | integer `NULL` | Linked `runs.id` |
-| `error` | `TEXT NOT NULL DEFAULT ''` | Failure message |
-| `created_at` | `TEXT NOT NULL` | Queue timestamp |
+Primary key: `(agent_id, app_id, key)`.
 
 ### `runs`
 
-Check and apply history reported by agents and runners. The table intentionally
-has no foreign keys so history survives instance/application deletion.
+Check and apply history reported by agents. The table intentionally
+has no foreign keys so history survives agent/application deletion.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | integer PK | Run ID |
-| `instance_id` | `TEXT NOT NULL DEFAULT ''` | Logical instance reference (empty for runner runs) |
-| `runner_id` | `TEXT NOT NULL DEFAULT ''` | Runner that executed the job (empty for agent runs) |
+| `agent_id` | `TEXT NOT NULL DEFAULT ''` | Logical agent reference |
 | `app_id` | integer `NOT NULL` | Logical application reference |
 | `mode` | `TEXT NOT NULL` | `check` or `apply` |
 | `status` | `TEXT NOT NULL` | `ok`, `drift` or `failed` |
@@ -253,7 +216,7 @@ has no foreign keys so history survives instance/application deletion.
 | `started_at` | `TEXT NOT NULL` | Run start timestamp |
 | `finished_at` | `TEXT NOT NULL` | Run finish timestamp |
 
-Indexes: `idx_runs_instance (instance_id)`, `idx_runs_app (app_id)`. The run
+Indexes: `idx_runs_agent (agent_id)`, `idx_runs_app (app_id)`. The run
 list query omits the large output columns; the detail view reads them.
 
 ### `commands`
@@ -264,7 +227,7 @@ stale `running` commands are requeued after 30 minutes.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | integer PK | Command ID |
-| `instance_id` | `TEXT NOT NULL` | Logical instance reference |
+| `agent_id` | `TEXT NOT NULL` | Logical agent reference |
 | `app_id` | integer `NOT NULL` | Logical application reference |
 | `action` | `TEXT NOT NULL` | `check` or `apply` |
 | `status` | `TEXT NOT NULL DEFAULT 'pending'` | `pending`, `running`, `done` or `failed` |
@@ -274,7 +237,7 @@ stale `running` commands are requeued after 30 minutes.
 | `done_at` | `TEXT NULL` | Completion timestamp |
 | `claimed_at` | `TEXT NULL` | Last claim timestamp |
 
-Index: `idx_commands_instance (instance_id)`.
+Index: `idx_commands_agent (agent_id)`.
 
 ### `projects`
 
@@ -289,13 +252,13 @@ RBAC scopes and repository allowlists.
 
 ### `regions`
 
-Operator-managed locations offered in instance forms and used by the world map
+Operator-managed locations offered in agent forms and used by the world map
 and filters.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | integer PK | Region ID |
-| `name` | `TEXT NOT NULL UNIQUE` | Region label; renames cascade to `instances.region` |
+| `name` | `TEXT NOT NULL UNIQUE` | Region label; renames cascade to `agents.region` |
 | `description` | `TEXT NOT NULL DEFAULT ''` | Optional operator note |
 | `created_at` | `TEXT NOT NULL` | Creation timestamp |
 
@@ -348,7 +311,7 @@ deletion. One row means “this config repository manages this object”.
 |---|---|---|
 | `config_repo_id` | integer `NOT NULL` | Logical reference to `config_repos.id` |
 | `kind` | `TEXT NOT NULL` | `Project`, `Repository`, `Application` or `Assignment` |
-| `name` | `TEXT NOT NULL` | Object name (application/project name, instance/app pair, etc.) |
+| `name` | `TEXT NOT NULL` | Object name (application/project name, agent/app pair, etc.) |
 | `created_at` | `TEXT NOT NULL` | First ownership timestamp |
 
 Primary key: `(config_repo_id, kind, name)`. There is no foreign key, and
@@ -435,7 +398,7 @@ commands are never pruned. Tune with `HELIOS_RETENTION_*`.
 
 | Object | Purpose |
 |---|---|
-| `instances.token_hash` unique | Fast agent authentication and duplicate-token rejection |
+| `agents.token_hash` unique | Fast agent authentication and duplicate-token rejection |
 | `applications.name` unique | Unique application names |
 | `repositories (project, url)` unique | One registry entry per URL per tenant |
 | `projects.name` unique | Unique project names |
@@ -446,12 +409,12 @@ commands are never pruned. Tune with `HELIOS_RETENTION_*`.
 | `idx_operator_sessions_expiry` | Expired-session cleanup |
 | `leases.name` PK | One live/reclaimable lease per name |
 | `settings.key` PK | One value per runtime setting |
-| `assignments` PK `(instance_id, app_id)` | One assignment per instance/application pair |
+| `assignments` PK `(agent_id, app_id)` | One assignment per agent/application pair |
 | `variables` PK `(app_id, key)` | One value per application variable |
-| `assignment_variables` PK `(instance_id, app_id, key)` | One value per per-instance override |
-| `idx_runs_instance` | Run history for an instance |
+| `assignment_variables` PK `(agent_id, app_id, key)` | One value per per-agent override |
+| `idx_runs_agent` | Run history for an agent |
 | `idx_runs_app` | Run history for an application |
-| `idx_commands_instance` | Pending/running commands for an instance |
+| `idx_commands_agent` | Pending/running commands for an agent |
 | `idx_audit_at` | Audit log time filtering |
 
 There is no standalone index on `assignments.app_id`, `runs.status`,
@@ -490,7 +453,7 @@ PostgreSQL schema enforces them with `ON DELETE CASCADE`. SQLite deployments
 open the database without `_pragma=foreign_keys(1)`, and SQLite defaults that
 pragma to off. Declared cascades are therefore **not enforced on SQLite**.
 Unassigning through the API removes the assignment and replacing variables
-rewrites the variable set, but deleting an application or instance directly can
+rewrites the variable set, but deleting an application or agent directly can
 leave orphan `assignments`, `variables` or `assignment_variables` rows on
 SQLite. Postgres does not have this caveat.
 
@@ -499,7 +462,7 @@ their history is never cascaded away.
 
 ## Secrets and backups
 
-- Agent bootstrap tokens are not stored; only `instances.token_hash` is kept.
+- Agent bootstrap tokens are not stored; only `agents.token_hash` is kept.
 - Repository `password` and `ssh_key` values, and `variables.value` /
   `assignment_variables.value` rows with `is_secret = 1`, are encrypted with
   **AES-256-GCM** when `HELIOS_SECRET_KEY` (or `-secret-key`) is set. Ciphertext

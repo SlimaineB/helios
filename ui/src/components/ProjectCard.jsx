@@ -17,7 +17,7 @@ export default function ProjectCard({ project, summary, onEdit, onDelete }) {
             {project.name}
           </strong>
           <span className="project-desc">
-            {project.system ? 'Built-in global project — cannot be renamed or deleted' : 'RBAC object scope for applications and instances'}
+            {project.system ? 'Built-in global project — cannot be renamed or deleted' : 'RBAC object scope for applications and agents'}
           </span>
         </div>
         {project.system && <span className="project-badge">system</span>}
@@ -27,7 +27,7 @@ export default function ProjectCard({ project, summary, onEdit, onDelete }) {
       <div className="card-body">
         <div className="project-metrics">
           <span><b>{summary?.apps ?? 0}</b> applications</span>
-          <span><b>{summary?.instances ?? 0}</b> instances</span>
+          <span><b>{summary?.agents ?? 0}</b> agents</span>
           <span><b>{summary?.online ?? 0}</b> online</span>
           {summary?.states?.has?.('drift') && <span className="drift-text">drift detected</span>}
           {summary?.states?.has?.('error') && <span className="error-text">failures</span>}
@@ -54,9 +54,9 @@ export default function ProjectCard({ project, summary, onEdit, onDelete }) {
         <div className="actions">
           <Link
             className="btn ghost small"
-            to={`/instances?project=${encodeURIComponent(project.system ? '__global__' : project.name)}`}
+            to={`/agents?project=${encodeURIComponent(project.system ? '__global__' : project.name)}`}
           >
-            Instances
+            Agents
           </Link>
           <Link
             className="btn ghost small"

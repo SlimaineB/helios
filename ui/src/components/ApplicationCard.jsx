@@ -8,38 +8,36 @@ import GitOpsBadge, { managedByGitOps, managedTitle } from './GitOpsBadge.jsx'
 import TagList from './TagList.jsx'
 import { projectLabel } from '../api/client.js'
 
-const EMPTY = { instances: 0, synced: 0, unknown: 0, drift: 0, error: 0, stuck: 0, autoheal: 0 }
+const EMPTY = { agents: 0, synced: 0, unknown: 0, drift: 0, error: 0, stuck: 0, autoheal: 0 }
 
 const shortRepo = (url = '') => url.replace(/^https?:\/\//, '').replace(/^ssh:\/\//, '').replace(/\.git$/, '')
 
 export default function ApplicationCard({ app, stats, repo, focused, can, onEdit, onDelete, onVars, onHistory, onCheckAll, onApplyAll }) {
   const s = { ...EMPTY, ...(stats || {}) }
-  const isRunner = app.execution_mode === 'runner'
-  const runnerTags = (app.runner_tags || []).join(' · ')
+  const ssh = app.inventory_source === 'hub' || !!app.inventory_path
+  const inventoryLabel = app.inventory_source === 'hub' ? 'Helios inventory' : (app.inventory_path || 'inventory')
   const unhealthy = s.error + s.stuck
   const health = unhealthy > 0
     ? 'failed'
     : s.drift > 0
       ? 'drift'
-      : s.instances === 0 || s.synced < s.instances
+      : s.agents === 0 || s.synced < s.agents
         ? 'unknown'
         : 'ok'
-  const healthLabel = isRunner
-    ? 'Runner mode'
-    : unhealthy > 0
+  const healthLabel = unhealthy > 0
       ? `${unhealthy} failed`
       : s.drift > 0
         ? `${s.drift} drifted`
-        : s.instances === 0
+        : s.agents === 0
           ? 'Unassigned'
-          : s.synced === s.instances
+          : s.synced === s.agents
             ? 'Synced'
-            : `${s.synced}/${s.instances} synced`
+            : `${s.synced}/${s.agents} synced`
 
-  const canRun = (isRunner || s.instances > 0) && can('commands', 'create')
+  const canRun = s.agents > 0 && can('commands', 'create')
   const readOnly = managedByGitOps(app)
   const menu = [
-    { label: 'View nodes', icon: Network, to: `/instances?app=${app.id}` },
+    { label: 'View nodes', icon: Network, to: `/agents?app=${app.id}` },
     { label: 'Check all nodes', icon: ClipboardCheck, onClick: onCheckAll, disabled: !canRun },
     { label: 'Apply to all nodes', icon: Play, onClick: onApplyAll, disabled: !canRun },
     { label: 'History', icon: History, onClick: () => onHistory(app) },
@@ -72,7 +70,6 @@ export default function ApplicationCard({ app, stats, repo, focused, can, onEdit
         <div className="card-actions">
           <span className="project-badge">{projectLabel(app.project)}</span>
           <GitOpsBadge obj={app} />
-          {isRunner && <span className="runner-mode-tag accent">runner</span>}
           <HealthBadge state={health} label={healthLabel} size={16} />
           <QuickMenu label={`Actions for ${app.name}`} items={menu} />
         </div>
@@ -81,9 +78,9 @@ export default function ApplicationCard({ app, stats, repo, focused, can, onEdit
       <div className="card-body">
         <div className="kpi-row">
           <div className="kpi">
-            <label>{isRunner ? 'Dispatch' : 'Nodes'}</label>
-            <strong>{isRunner ? 'Fleet' : s.instances}</strong>
-            <span>{isRunner ? (runnerTags || 'any runner') : `${s.synced} synced${s.unknown ? ` · ${s.unknown} unknown` : ''}`}</span>
+            <label>Execution</label>
+            <strong>{ssh ? 'SSH' : 'Local'}</strong>
+            <span>{ssh ? inventoryLabel : `${s.synced}/${s.agents} synced from agent`}</span>
           </div>
           <div className="kpi">
             <label>Drift</label>
@@ -92,8 +89,8 @@ export default function ApplicationCard({ app, stats, repo, focused, can, onEdit
           </div>
           <div className="kpi">
             <label>Auto-heal</label>
-            <strong>{isRunner ? 'n/a' : app.autoheal ? 'On' : 'Off'}</strong>
-            <span>{isRunner ? 'runner v1' : `${s.autoheal}/${s.instances} hosts`}</span>
+            <strong>{app.autoheal ? 'On' : 'Off'}</strong>
+            <span>{`${s.autoheal}/${s.agents} hosts`}</span>
           </div>
         </div>
 
@@ -127,7 +124,7 @@ export default function ApplicationCard({ app, stats, repo, focused, can, onEdit
         <AutoHealChip
           enabled={!!app.autoheal}
           scope="app"
-          label={isRunner ? 'runner mode · no auto-heal' : app.autoheal ? `auto-heal · ${s.autoheal}/${s.instances} hosts` : 'auto-heal off'}
+          label={app.autoheal ? `auto-heal · ${s.autoheal}/${s.agents} hosts` : 'auto-heal off'}
           reason={app.autoheal ? 'Drift is applied automatically on hosts where auto-heal is enabled' : 'Drift is detected but never applied automatically'}
         />
         <div className="actions">

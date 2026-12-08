@@ -1,21 +1,23 @@
-# Inventory for runner-mode applications
+# Inventory and SSH execution
 
-> **Status: implemented (v1).** A runner executes a playbook against a standard
-> Ansible inventory, over SSH, with no agent on the managed hosts. The old
-> SSH-instance model (one instance per inventory host, leases, per-instance
-> `--limit`) is removed.
+> **Status: implemented.** When an application has an inventory, the assigned
+> agent runs the playbook against it over SSH and nothing is installed on the
+> managed hosts. Without an inventory the same agent runs the playbook locally.
 
-This page covers the **runner (push)** path: how the runner obtains an inventory
-and how the hub-managed inventory editor works.
+This page covers how the agent obtains an inventory and how the hub-managed
+inventory editor works.
 
 ## Inventory sources
 
-A runner-mode application chooses where its inventory comes from:
+An application chooses where its inventory comes from:
 
 | `inventory_source` | Meaning |
 |--------------------|---------|
-| `repo` (default) | Read `inventory_path` from the application repository at run time. |
+| `repo` (default) | Read `inventory_path` from the application repository at run time. Empty means local execution. |
 | `hub` | Use the inventory edited in Helios (stored in the hub database). |
+
+An application with `inventory_source=repo` and an empty `inventory_path`, or
+with no inventory configured at all, runs locally on the assigned agent.
 
 ### Repository inventory
 
@@ -24,7 +26,7 @@ the playbook, `group_vars` and `host_vars`.
 
 | Field | Meaning |
 |-------|---------|
-| `inventory_path` | Path (file, directory, executable script or plugin config) inside the repo, relative to the repo root. Required when `inventory_source=repo`. |
+| `inventory_path` | Path (file, directory, executable script or plugin config) inside the repo, relative to the repo root. |
 
 `inventory_path` may point at a single file (`inventory/hosts.ini`,
 `inventory/hosts.yml`) or a directory of inventory sources, as Ansible supports.
@@ -39,19 +41,19 @@ field. Point it at either:
 - an **inventory plugin configuration** (a YAML file whose top-level key is
   `plugin:`, e.g. `amazon.aws.aws_ec2`).
 
-The runner passes the path straight to `ansible-playbook -i`, so Ansible
+The agent passes the path straight to `ansible-playbook -i`, so Ansible
 executes the script or loads the plugin at run time. Dynamic inventories are
-resolved on the runner, not by the hub: the application page shows a "Dynamic
+resolved on the agent, not by the hub: the application page shows a "Dynamic
 inventory" note instead of a host preview, because running arbitrary inventory
 code (or contacting a cloud provider) on the hub would be unsafe and may need
-credentials that only the runner has.
+credentials that only the agent has.
 
 Requirements:
 
 - scripts must be committed with the executable bit set (`git update-index
   --chmod=+x`), otherwise the run fails with an explicit error;
-- plugin collections/requirements must already be installed on the runner;
-- credentials used by the script or plugin come from the runner environment,
+- plugin collections/requirements must already be installed on the agent;
+- credentials used by the script or plugin come from the agent environment,
   `group_vars`/`host_vars`, or the plugin's own configuration, not from Helios.
 
 ```yaml
@@ -78,9 +80,10 @@ The editor supports:
   `ansible_user`, `ansible_port`, `ansible_ssh_common_args`, ...);
 - adding/removing groups and hosts inline, with validation before saving.
 
-At claim time the hub sends the document to the runner. The runner renders it to
-a private temporary INI file (`0600`), passes `-i <file>` to Ansible, and removes
-the file after the run. Pull agents never see hub-managed inventory data.
+At checkin the hub sends the document to the assigned agent. The agent renders
+it to a private temporary INI file (`0600`), passes `-i <file>` to Ansible, and
+removes the file after the run. Hub-managed inventory data is only sent to
+assigned agents, never exposed through the general application API.
 
 The API is `GET`/`PUT /api/v1/applications/{appId}/inventory`. `PUT` accepts
 `{"groups":[...]}` in the same canonical shape returned by `GET`. Values shown as
@@ -99,34 +102,33 @@ files or parse errors.
 
 ## Invocation
 
-The runner runs the playbook against the inventory as a whole:
+The assigned agent runs the playbook against the inventory as a whole:
 
 ```sh
 ansible-playbook \
   -i <repo>/<inventory_path or rendered hub inventory> \
   --connection ssh \
-  --private-key <runner SSH key> \
+  --private-key <agent SSH key> \
   --check --diff \
   -e '<merged vars>' \
   <playbook>
 ```
 
-There is no per-instance `--limit`: a runner job targets the application's
-inventory, and one run produces one `runs` row with `runner_id` set. Use
+When several agents are assigned to the same application, each one runs the
+playbook against the shared inventory and produces its own `runs` row. Use
 inventory groups, `hosts:` patterns or `--limit`-style vars inside the playbook
-when a job should touch a subset.
+when a run should touch a subset of hosts.
 
 ## SSH credentials
 
-SSH credentials belong to the **inventory**, not to a hub-side instance:
+SSH credentials belong to the **inventory**, not to the hub:
 
 - set `ansible_user` / `ansible_ssh_private_key_file` (or
   `ansible_ssh_common_args`) in the inventory, `group_vars` or `host_vars`;
-- or mount a key on the runner and pass it with `--ssh-key`.
+- or mount a key on the controller agent and pass it with `--ssh-key`.
 
-The hub does not store or inject per-instance private keys for runner jobs. Hub
-inventories may still contain passwords or key paths as Ansible variables; they
-are sent only to runners, never to pull agents. Treat a runner as trusted
+Hub inventories may contain passwords or key paths as Ansible variables; they
+are sent only to the assigned agents. Treat a controller agent as trusted
 infrastructure because it receives application variables and inventory data.
 
 ```ini
@@ -141,10 +143,10 @@ ansible_ssh_common_args=-o ProxyJump=bastion.example.com
 
 ## Validation
 
-- A missing or unreadable `inventory_path` fails the job with an explicit error.
+- A missing or unreadable `inventory_path` fails the run with an explicit error.
 - A hub inventory with no groups or hosts is allowed to save, but the run will
   fail if Ansible cannot match any host.
-- Ansible parse errors are returned in the job result and stored on the run.
+- Ansible parse errors are returned in the run result and stored on the run.
 
 ## Variables precedence
 
@@ -153,17 +155,16 @@ Ansible precedence. They therefore override inventory `group_vars` /
 `host_vars`. Application variables win over the repo's inventory vars. This is
 documented so teams do not expect the reverse.
 
-## Scope (v1)
+## Scope
 
 - **Two sources**: repository files/directories (including dynamic inventory
   scripts and plugin configs) or a hub-managed inventory document edited in
   Helios.
-- External dynamic inventory sources are executed by the runner; cloud provider
+- External dynamic inventory sources are executed by the agent; cloud provider
   data is not synced into the hub inventory. Use a dynamic script/plugin when
   the inventory must be generated at run time.
 - One inventory per application.
-- The connection is SSH; `local` and `docker` connections are not supported on
-  this path (use the pull agent for local execution).
+- With an inventory the connection is SSH; without one the agent runs locally.
 
 ## Example
 
@@ -179,10 +180,8 @@ spec:
   repoURL: https://github.com/acme/web-infra.git
   branch: main
   path: ansible/site.yml
-  executionMode: runner
-  runnerTags: [eu, web]
   inventoryPath: inventory/hosts.ini
 ```
 
-See [Runners and tagged job execution](RUNNERS.md) for scheduling, tags, capacity
-and security.
+Assign the application to the controller agent in **Applications → Assigned
+agents**. See [Optional GitOps](GITOPS.md) for the manifest reference.

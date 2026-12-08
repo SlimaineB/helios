@@ -62,22 +62,6 @@ func TestValidateAllowsZeroMaxConcurrentAppsAsDefault(t *testing.T) {
 	}
 }
 
-func TestValidateInventoryModeRequiresHost(t *testing.T) {
-	cfg := Default()
-	cfg.Server = "http://hub.example.test"
-	cfg.Token = "token"
-	cfg.InventoryMode = true
-
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "inventory_host") {
-		t.Fatalf("Validate error = %v, want inventory_host", err)
-	}
-
-	cfg.InventoryHost = "web-1"
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Validate with inventory_host: %v", err)
-	}
-}
-
 func TestLoadJitterPercent(t *testing.T) {
 	t.Setenv("HELIOS_SERVER", "http://hub.example.test")
 	t.Setenv("HELIOS_TOKEN", "token")

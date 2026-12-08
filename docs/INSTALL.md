@@ -3,15 +3,14 @@
 Helios has two parts:
 
 1. **Hub** — Go server + React UI + database. Runs on one host or in Kubernetes.
-2. **Execution side** — an agent per managed host, or a **runner** for
-   runner-mode applications. The agent clones the assigned playbooks, runs
-   `ansible-playbook --check`, reports drift and can apply on demand. A runner
-   claims tagged jobs from the hub and runs Ansible over SSH; nothing is
-   installed on the managed hosts.
+2. **Execution side** — an agent per managed host. The agent clones the
+   assigned playbooks, runs `ansible-playbook --check`, reports drift and can
+   apply on demand. When an application has an inventory, the same agent runs
+   Ansible over SSH instead and nothing is installed on the managed hosts.
 
 The hub itself never needs SSH access to the managed hosts. Agents only need
 outbound HTTPS to the hub and read access to the git repositories. Managed
-hosts reached by a runner need an SSH account for that runner.
+hosts reached over SSH need an SSH account for the controller agent.
 
 ## Requirements
 
@@ -23,9 +22,8 @@ hosts reached by a runner need an SSH account for that runner.
 | Optional GitOps | `git` and `openssh-client` on the hub; not needed if you only use the manual API/UI |
 | Repo snapshot cache | `git` on the hub and a writable cache directory (per-pod `emptyDir` on Kubernetes; included in the server image) |
 | Hub exposure | HTTPS recommended (reverse proxy or `-tls-cert`/`-tls-key`) |
-| Agent | Linux amd64/arm64, `git`, `ansible-core` + `ansible.posix` |
-| Runner | Linux amd64/arm64, `git`, `ansible-core`, `ansible.posix`, `openssh-client` |
-| Network | Agent → hub HTTPS; agent → git repo HTTPS/SSH; runner → hub HTTPS; runner → managed host SSH |
+| Agent | Linux amd64/arm64, `git`, `ansible-core` + `ansible.posix` (plus `openssh-client` for SSH inventories) |
+| Network | Agent → hub HTTPS; agent → git repo HTTPS/SSH; agent → managed host SSH (SSH inventories only) |
 
 Docker is only needed for the container path. The server and agent are static Go
 binaries. The published server image already includes `git` and
@@ -253,8 +251,8 @@ helm install agent-k8s-1 helm/helios-agent -n helios \
   --set image.repository=<registry>/helios/agent \
   --set image.tag=<version> \
   --set config.server=http://helios-server:80 \
-  --set config.token=<instance-token> \
-  --set config.instanceId=<instance-id> \
+  --set config.token=<agent-token> \
+  --set config.agentId=<agent-id> \
   --set config.autoheal=true
 ```
 
@@ -266,19 +264,19 @@ state persistence choice. See the [k3s guide](K3S.md).
 
 ## Install an agent
 
-### 1. Register the instance
+### 1. Register the agent
 
-In the UI: **Instances → Register instance**. The token is shown **once**. You
+In the UI: **Agents → Register agent**. The token is shown **once**. You
 can do the same through the API:
 
 ```sh
-curl -su admin:$PW -X POST https://hub.example.com/api/v1/instances \
+curl -su admin:$PW -X POST https://hub.example.com/api/v1/agents \
   -H 'Content-Type: application/json' \
   -d '{"name":"web-01","region":"eu-west-1","tags":["prod","team-a"]}'
 ```
 
-Tags are free-form labels (shown and editable in the instance detail dialog)
-used by search and the Instances tag filter.
+Tags are free-form labels (shown and editable in the agent detail dialog)
+used by search and the Agents tag filter.
 
 ### 2. Run the installer (recommended)
 
@@ -288,7 +286,7 @@ One command downloads the correct release and installs the systemd service:
 curl -fsSL https://github.com/SlimaineB/helios/releases/latest/download/install.sh \
   | sudo sh -s -- agent \
       --server https://hub.example.com \
-      --token '<instance-token>'
+      --token '<agent-token>'
 ```
 
 For a specific release, use `sudo env HELIOS_VERSION=v0.1.1 sh -s -- agent ...`.
@@ -302,7 +300,7 @@ arch=$(uname -m)
 case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
 curl -fsSLO "https://hub.example.com/downloads/helios-agent-linux-${arch}.tar.gz"
 tar -xzf "helios-agent-linux-${arch}.tar.gz"
-sudo ./install-agent.sh --server https://hub.example.com --token '<instance-token>'
+sudo ./install-agent.sh --server https://hub.example.com --token '<agent-token>'
 ```
 
 This is useful when managed hosts cannot reach GitHub. A bare-metal server
@@ -327,7 +325,7 @@ tar -C /tmp/helios-agent -xzf /tmp/helios-agent.tar.gz
 
 sudo /tmp/helios-agent/install-agent.sh \
   --server https://hub.example.com \
-  --token '<instance-token>'
+  --token '<agent-token>'
 ```
 
 The installer detects apt/dnf/yum/zypper, installs `git` + `ansible-core` +
@@ -339,12 +337,12 @@ If you already have a binary, point at it directly:
 
 ```sh
 sudo ./deploy/install-agent.sh --server https://hub.example.com \
-  --token '<instance-token>' \
+  --token '<agent-token>' \
   --binary-url https://downloads.example.com/helios-agent-linux-amd64
 ```
 
-Useful flags: `--instance-id`, `--autoheal 0|1`, `--max-concurrent N`,
-`--poll-interval 30s`, `--state-dir /var/lib/helios`. For agentless hosts, see [Runner mode](#runner-mode-agentless-targets).
+Useful flags: `--agent-id`, `--autoheal 0|1`, `--max-concurrent N`,
+`--poll-interval 30s`, `--state-dir /var/lib/helios`. For agentless hosts, see [SSH inventory mode](#ssh-inventory-mode-agentless-targets).
 
 ### Rootless install (no root)
 
@@ -369,8 +367,8 @@ install -m 0755 helios-agent ~/.local/bin/helios-agent
 
 cat > ~/.config/helios/agent.yaml <<'YAML'
 server: https://hub.example.com
-token: PASTE_INSTANCE_TOKEN
-instance_id: PASTE_INSTANCE_ID
+token: PASTE_AGENT_TOKEN
+agent_id: PASTE_AGENT_ID
 state_dir: /home/you/.local/state/helios
 poll_interval: 30s
 jitter_percent: 20
@@ -423,11 +421,11 @@ journalctl -u helios-agent -f
 For a rootless install, use `systemctl --user status helios-agent` and
 `journalctl --user -u helios-agent -f` instead.
 
-The instance appears in the UI within one poll (default `30s`). The fleet-wide
+The agent appears in the UI within one poll (default `30s`). The fleet-wide
 scan interval and jitter are editable in **Settings → Scanning**; agents adopt
 the new policy at their next checkin, while per-application `sync_interval`
-values still override it. Assign applications from the instance detail page or
-`POST /api/v1/instances/{id}/assign`.
+values still override it. Assign applications from the agent detail page or
+`POST /api/v1/agents/{id}/assign`.
 
 ### Upgrade / uninstall
 
@@ -446,89 +444,60 @@ sudo systemctl daemon-reload
 ### Agent capacity
 
 `max_concurrent_apps` (default **4**) bounds parallel Ansible runs. Raise it on
-hosts with spare CPU; lower it on small instances. Capacity measurements and
+hosts with spare CPU; lower it on small agents. Capacity measurements and
 guidance are in [CAPACITY.md](CAPACITY.md). Each additional app costs a git
 mirror and one Ansible process per check.
 
 ---
 
-## Runner mode (agentless targets)
+## SSH inventory mode (agentless targets)
 
 Use this for hosts that should not run the agent or Ansible, or that only allow
-inbound SSH. Nothing is installed on the managed host: a **runner** claims a
-tagged job from the hub and runs the playbook over SSH.
+inbound SSH. Nothing is installed on the managed host: an agent on a
+controller/bastion runs the playbook over SSH using the application inventory.
 
-The managed host needs `sshd`, `python3` and an account the runner can log into.
-Install `ansible-core`, `ansible.posix` and `git` on the runner, not on the host.
+The managed host needs `sshd`, `python3` and an account the agent can log into.
+Install `ansible-core`, `ansible.posix`, `git` and `openssh-client` on the
+controller agent, not on the host.
 
-Traffic path: `runner → ssh → managed host sshd:22`, plus outbound HTTPS from
-the runner to the hub.
+Traffic path: `agent → ssh → managed host sshd:22`, plus outbound HTTPS from
+the agent to the hub.
 
 ```text
-┌────────────────────┐   HTTPS heartbeat/claim/result   ┌──────────────────────┐
-│ Helios hub         │ ◀──────────────────────────────▶ │ Runner               │
-│ control plane      │                                  │ helios-runner        │
-└────────────────────┘                                  └──────────┬───────────┘
-                                                                   │ ssh
-                                                                   ▼
-                                                      ┌──────────────────────┐
-                                                      │ Managed host         │
-                                                      │ sshd :22 · python3   │
-                                                      └──────────────────────┘
+┌────────────────────┐   HTTPS checkin/commands      ┌──────────────────────┐
+│ Helios hub         │ ◀───────────────────────────▶ │ Controller agent     │
+│ control plane      │                               │ helios-agent         │
+└────────────────────┘                               └──────────┬───────────┘
+                                                                │ ssh
+                                                                ▼
+                                                   ┌──────────────────────┐
+                                                   │ Managed host         │
+                                                   │ sshd :22 · python3   │
+                                                   └──────────────────────┘
 ```
 
-Applications choose their execution mode. Instances are always agent-managed;
-runner mode is configured on the application (`execution_mode: runner`) with
-`runner_tags` and an inventory source. The Runners page shows the fleet and the
-job queue.
+There is one binary and one agent object. The application decides the transport:
+with an inventory it runs over SSH, without one it runs locally on the agent.
 
-### 1. Configure the hub
+### 1. Install the controller agent
 
-```sh
-HELIOS_RUNNER_TOKEN=<long-random-shared-secret>
-```
+Install the agent as usual (see [Install an agent](#install-an-agent)) and give
+its account the SSH identity used by the inventories. Authorize that key on the
+managed hosts. The managed host needs only `python3` and the SSH account.
 
-With Helm, set `runner.token` (or `runner.existingSecret` with key
-`runner-token`). An empty runner token disables the runner API (`503`).
+### 2. Configure the application
 
-### 2. Run the runner
+In **Applications**, pick an inventory source: a repository `inventory_path` or
+a hub-managed inventory edited in the application page. Assign the application
+to the controller agent, then click **Check** or **Apply**. Leave the inventory
+empty to run locally. See [Inventory](INVENTORY.md) for the formats.
 
-Get `helios-runner` from the release artifacts, or build it from `agent/` with
-`go build ./cmd/runner`. The runner needs `git`, `ansible-core`,
-`ansible.posix` and `openssh-client`; the managed hosts need only `python3`.
+Drift checks and auto-heal work the same in SSH mode, because the same agent
+runs the playbook.
 
-```sh
-sudo useradd --system --home /var/lib/helios/runner --shell /usr/sbin/nologin helios-runner
-sudo install -m 0755 helios-runner /usr/local/bin/helios-runner
-sudo install -m 0644 deploy/helios-runner.service /etc/systemd/system/helios-runner.service
-sudo install -d -m 0750 -o helios-runner -g helios-runner /etc/helios
-sudo install -m 0600 -o helios-runner -g helios-runner ./runner_id /etc/helios/runner_id
-sudo install -m 0640 -o root -g helios-runner deploy/runner.env.example /etc/helios/runner.env
-sudo editor /etc/helios/runner.env   # HELIOS_SERVER, HELIOS_RUNNER_TOKEN, tags, SSH user/key
-sudo systemctl daemon-reload
-sudo systemctl enable --now helios-runner
-```
-
-`HELIOS_RUNNER_SSH_USER` is the account on the **managed host**. Authorize
-`runner_id` in that account's `~/.ssh/authorized_keys`. The runner advertises
-its `HELIOS_RUNNER_TAGS` and claims matching queued jobs; it is stateless, so
-any runner with the right tags can take the next job.
-
-### 3. Configure the application
-
-In **Applications**, set the execution mode to **runner**, choose
-`runner_tags`, and pick an inventory source: a repository `inventory_path` or a
-hub-managed inventory edited in the application page. Then click **Run** to
-queue a `check` or `apply` job. See [Runners](RUNNERS.md) and
-[Inventory](INVENTORY.md).
-
-Runner mode v1 does not auto-heal or schedule drift checks; those remain agent
-features. Jobs that outlive their runner are requeued after 30 minutes.
-
-> The runner holds SSH credentials for managed hosts and the shared runner
-> token can act on every runner-mode application. Run it on a dedicated host,
-> restrict `HELIOS_RUNNER_TOKEN`, keep the runner key per-runner, and serve the
-> hub over HTTPS.
+> The controller agent holds the SSH credentials and inventory used to reach the
+> managed hosts. Run it on a dedicated host, restrict its project/RBAC access,
+> keep the SSH key per-controller, and serve the hub over HTTPS.
 
 ---
 
@@ -592,7 +561,7 @@ history.
 - [ ] Back up the database volume before the first upgrade.
 - [ ] Restrict the hub port/API to your network.
 - [ ] Install agents on the managed hosts; assign apps and run a first check.
-- [ ] For agentless targets, run a runner, mark the app as runner mode with tags, and add an inventory source (see [Runner mode](#runner-mode-agentless-targets)).
+- [ ] For agentless targets, install an agent on a controller/bastion and add an inventory source to the application (see [SSH inventory mode](#ssh-inventory-mode-agentless-targets)).
 - [ ] Enable the repo snapshot cache for larger fleets (see Repo snapshot cache).
 - [ ] Configure `HELIOS_WEBHOOK_URL` and scrape `/metrics` if you need alerts.
 - [ ] Review the **Settings** page for webhook, retention and secret-key status.
@@ -605,13 +574,12 @@ history.
   binary under your user account. In both cases playbooks run unprivileged by
   default: use a systemd override (`User=root`) only for playbooks that create
   system users, install packages, or write outside the agent state dir/home.
-  Treat the hub and instance tokens as highly privileged.
+  Treat the hub and agent tokens as highly privileged.
 - The agent is **fail-closed**: it refuses applies if the hub is unreachable.
-- The runner holds SSH credentials for managed hosts and the shared runner
-  token can act on every runner-mode application. Run it on a dedicated host,
-  restrict `HELIOS_RUNNER_TOKEN`, keep the runner key per-runner, and serve the
-  hub over HTTPS. The managed host only needs an SSH account for the runner and
-  `python3`; it never executes playbooks.
+- The controller agent holds the SSH credentials and inventory for managed
+  hosts. Run it on a dedicated host, restrict its project/RBAC access, keep the
+  SSH key per-controller, and serve the hub over HTTPS. The managed host only
+  needs an SSH account and `python3`; it never executes playbooks.
 - Secret application variables are redacted by the API, but Ansible output can
   still contain values from your playbooks. Use lookups (SSM/Vault) for real
   secrets and avoid `--diff`/debug output that prints them.

@@ -2,7 +2,7 @@ package model
 
 import "time"
 
-// Instance state values.
+// Agent state values.
 const (
 	StateUnknown = "unknown"
 	StateOK      = "ok"
@@ -31,25 +31,7 @@ const (
 	CmdFailed  = "failed"
 )
 
-// Application execution modes.
-const (
-	// ExecAgent runs the Helios agent on each assigned managed host (default).
-	ExecAgent = "agent"
-	// ExecRunner runs the playbook from a tagged bastion/runner against the
-	// application inventory. No agent is installed on the target hosts.
-	ExecRunner = "runner"
-)
-
-// Runner job statuses.
-const (
-	JobQueued  = "queued"
-	JobRunning = "running"
-	JobOK      = "ok"
-	JobDrift   = "drift"
-	JobFailed  = "failed"
-)
-
-type Instance struct {
+type Agent struct {
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	TokenHash  string    `json:"-"`
@@ -64,7 +46,7 @@ type Instance struct {
 	Online       bool   `json:"online"`
 	Hostname     string `json:"hostname,omitempty"`
 	Platform     string `json:"platform,omitempty"`
-	// Project scopes this instance (empty = global/default project).
+	// Project scopes this agent (empty = global/default project).
 	Project string `json:"project"`
 	// Region is the operator-defined location used by the world map and filters
 	// (for example "eu-west-1" or "dc-paris-1"). Free-form.
@@ -75,10 +57,6 @@ type Instance struct {
 	// AutoHeal is the host-level auto-apply switch. When false, no application
 	// on this host is applied automatically; drift checks keep running.
 	AutoHeal bool `json:"autoheal"`
-	// ExecutionMode and InventoryHost are retained for databases created by
-	// the old SSH-instance model. New instances are always agent-managed.
-	ExecutionMode string `json:"execution_mode,omitempty"`
-	InventoryHost string `json:"inventory_host,omitempty"`
 	// HostInfo is the last basic host inventory reported by the agent. It is
 	// best-effort (missing values are omitted) and stored as JSON.
 	HostInfo  HostInfo  `json:"host_info,omitempty"`
@@ -101,31 +79,19 @@ func (h HostInfo) Empty() bool {
 	return h == HostInfo{}
 }
 
-// RunnerCollection is one Ansible collection installed on a runner.
-type RunnerCollection struct {
-	Name    string `json:"name"`
-	Version string `json:"version,omitempty"`
-}
-
-// RunnerRuntime is the Ansible/Python toolchain reported by a runner on each
-// heartbeat. Best-effort: missing tools or parse failures are omitted.
-type RunnerRuntime struct {
-	Ansible     string             `json:"ansible,omitempty"`
-	Python      string             `json:"python,omitempty"`
-	Collections []RunnerCollection `json:"collections,omitempty"`
-}
-
 type Application struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	RepoURL string `json:"repo_url"`
 	Branch  string `json:"branch"` // target revision: branch, tag, SHA or semver range
 	Path    string `json:"path"`
-	// InventoryPath is the inventory source inside the repo, used by runner
-	// execution when InventorySource is "repo". It may be a static file, a
-	// directory, an executable dynamic inventory script or a plugin config.
+	// InventoryPath is the inventory source inside the repo when
+	// InventorySource is "repo". When set, the application runs over SSH
+	// against these hosts; an empty inventory means the application runs
+	// locally on the agent. It may be a static file, a directory, an executable
+	// dynamic inventory script or a plugin config.
 	InventoryPath string `json:"inventory_path"`
-	// InventorySource selects where the runner reads the inventory: "repo"
+	// InventorySource selects where the agent reads the inventory: "repo"
 	// (default) reads InventoryPath from the app repository, "hub" uses the
 	// inventory edited in Helios (InventoryData).
 	InventorySource string `json:"inventory_source"`
@@ -144,15 +110,8 @@ type Application struct {
 	// Project scopes this application (empty = global/default project).
 	Project string `json:"project"`
 	// Tags are free-form labels for organizing and searching applications.
-	// They are unrelated to RunnerTags, which only route runner jobs.
-	Tags []string `json:"tags,omitempty"`
-	// ExecutionMode is "agent" (default) or "runner". Runner applications are
-	// executed by a tagged bastion from the runner fleet, not by an agent.
-	ExecutionMode string `json:"execution_mode"`
-	// RunnerTags selects which runners may execute this application. A runner
-	// must advertise every tag. Empty means any runner.
-	RunnerTags []string  `json:"runner_tags"`
-	CreatedAt  time.Time `json:"created_at"`
+	Tags      []string  `json:"tags,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 	// ManagedBy is the GitOps config repo name when this application is owned by
 	// a config repository. Empty means manually managed. It is read-only for
 	// API/UI clients.
@@ -163,7 +122,7 @@ type Application struct {
 	Connection *Repository `json:"connection,omitempty"`
 }
 
-// Inventory sources for runner execution.
+// Inventory sources.
 const (
 	InventorySourceRepo = "repo"
 	InventorySourceHub  = "hub"
@@ -200,9 +159,9 @@ type Repository struct {
 }
 
 type Assignment struct {
-	InstanceID string `json:"instance_id"`
-	AppID      int64  `json:"app_id"`
-	AutoHeal   *bool  `json:"autoheal,omitempty"` // override of the app default (nil = inherit)
+	AgentID  string `json:"agent_id"`
+	AppID    int64  `json:"app_id"`
+	AutoHeal *bool  `json:"autoheal,omitempty"` // override of the app default (nil = inherit)
 	// LastCheckAt is the wall-clock time of the most recent check run reported
 	// by the agent, kept fresh even when identical auto-checks are deduped.
 	LastCheckAt time.Time `json:"last_check_at,omitempty"`
@@ -224,39 +183,6 @@ type Assignment struct {
 	ManagedByRepoID int64  `json:"managed_by_repo_id,omitempty"`
 }
 
-// Runner is a bastion/worker registered with the hub. Runners are stateless
-// and can run on a VM, in Docker or as a Kubernetes pod.
-type Runner struct {
-	ID          string    `json:"id"`
-	Tags        []string  `json:"tags"`
-	MaxParallel int       `json:"max_parallel"`
-	Version     string    `json:"version,omitempty"`
-	LastSeen    time.Time `json:"last_seen"`
-	Online      bool      `json:"online"`
-	CreatedAt   time.Time `json:"created_at"`
-	// Runtime is the best-effort toolchain reported on heartbeat
-	// (Ansible version, Python version, installed collections).
-	Runtime RunnerRuntime `json:"runtime,omitempty"`
-}
-
-// RunnerJob is one playbook execution assigned to a runner.
-type RunnerJob struct {
-	ID           int64     `json:"id"`
-	AppID        int64     `json:"app_id"`
-	AppName      string    `json:"app_name,omitempty"`
-	Project      string    `json:"project,omitempty"`
-	Mode         string    `json:"mode"`
-	Trigger      string    `json:"trigger,omitempty"`
-	Status       string    `json:"status"`
-	RequiredTags []string  `json:"required_tags"`
-	RunnerID     string    `json:"runner_id,omitempty"`
-	RunID        int64     `json:"run_id,omitempty"`
-	Error        string    `json:"error,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	ClaimedAt    time.Time `json:"claimed_at,omitempty"`
-	FinishedAt   time.Time `json:"finished_at,omitempty"`
-}
-
 type ChangedTask struct {
 	Task string `json:"task"`
 	Host string `json:"host"`
@@ -264,8 +190,7 @@ type ChangedTask struct {
 
 type Run struct {
 	ID           int64          `json:"id"`
-	InstanceID   string         `json:"instance_id"`
-	RunnerID     string         `json:"runner_id,omitempty"`
+	AgentID      string         `json:"agent_id"`
 	AppID        int64          `json:"app_id"`
 	Mode         string         `json:"mode"`
 	Status       string         `json:"status"`
@@ -296,7 +221,7 @@ type Resource struct {
 
 type Command struct {
 	ID         int64      `json:"id"`
-	InstanceID string     `json:"instance_id"`
+	AgentID    string     `json:"agent_id"`
 	AppID      int64      `json:"app_id"`
 	Action     string     `json:"action"`
 	Status     string     `json:"status"`
@@ -307,14 +232,14 @@ type Command struct {
 }
 
 type RunFilter struct {
-	InstanceID string
-	AppID      int64
-	Mode       string
-	Limit      int
-	Offset     int
+	AgentID string
+	AppID   int64
+	Mode    string
+	Limit   int
+	Offset  int
 }
 
-type InstanceListFilter struct {
+type AgentListFilter struct {
 	AllProjects    bool
 	Projects       []string
 	Query          string
@@ -340,13 +265,13 @@ type AppRef struct {
 	Name string `json:"name"`
 }
 
-type InstanceFacets struct {
+type AgentFacets struct {
 	Projects []string `json:"projects"`
 	Tags     []string `json:"tags"`
 	Apps     []AppRef `json:"apps"`
 }
 
-type InstanceListStats struct {
+type AgentListStats struct {
 	Total   int `json:"total"`
 	Online  int `json:"online"`
 	Offline int `json:"offline"`
@@ -360,7 +285,7 @@ type InstanceListStats struct {
 // ApplicationStats is one row of the applications dashboard aggregate.
 type ApplicationStats struct {
 	ID          int64     `json:"id"`
-	Instances   int       `json:"instances"`
+	Agents      int       `json:"agents"`
 	Synced      int       `json:"synced"`
 	Unknown     int       `json:"unknown"`
 	Drift       int       `json:"drift"`
@@ -387,16 +312,16 @@ type AssignmentFilter struct {
 
 // AssignmentKey identifies one assignment row before batch hydration.
 type AssignmentKey struct {
-	InstanceID string    `json:"instance_id"`
-	AppID      int64     `json:"app_id"`
-	At         time.Time `json:"at"`
+	AgentID string    `json:"agent_id"`
+	AppID   int64     `json:"app_id"`
+	At      time.Time `json:"at"`
 }
 
 type AssignmentStats struct {
-	Total     int `json:"total"`
-	Instances int `json:"instances"`
-	Apps      int `json:"apps"`
-	AutoHeal  int `json:"autoheal"`
+	Total    int `json:"total"`
+	Agents   int `json:"agents"`
+	Apps     int `json:"apps"`
+	AutoHeal int `json:"autoheal"`
 }
 
 type AssignmentFacets struct {
@@ -411,9 +336,9 @@ type VersionCount struct {
 }
 
 // OverviewStats aggregates the whole visible fleet in one response so the
-// dashboard never needs to page through every instance.
+// dashboard never needs to page through every agent.
 type OverviewStats struct {
-	InstanceListStats
+	AgentListStats
 	HostOK      int            `json:"host_ok"`
 	HostDrift   int            `json:"host_drift"`
 	HostError   int            `json:"host_error"`
@@ -424,20 +349,20 @@ type OverviewStats struct {
 
 // OverviewRecent is the latest activity shown on the overview dashboard.
 type OverviewRecent struct {
-	Instance    Instance `json:"instance"`
-	Application AppRef   `json:"application"`
-	Run         Run      `json:"run"`
+	Agent       Agent  `json:"agent"`
+	Application AppRef `json:"application"`
+	Run         Run    `json:"run"`
 }
 
 // AttentionItem is one offline host or one assignment that needs an operator.
 type AttentionItem struct {
 	Kind        string    `json:"kind"`
-	Instance    Instance  `json:"instance"`
+	Agent       Agent     `json:"agent"`
 	Application *AppRef   `json:"application,omitempty"`
 	At          time.Time `json:"at"`
 }
 
-// Project groups applications and instances and optionally restricts the git
+// Project groups applications and agents and optionally restricts the git
 // repositories applications in it may use (RepoPatterns, newline-separated
 // globs). The empty project name is the implicit global/default project.
 type Project struct {
@@ -452,13 +377,13 @@ type Project struct {
 }
 
 // Region is an operator-managed location label offered when registering or
-// editing instances. Instances store the region name as a plain string, so
+// editing agents. Agents store the region name as a plain string, so
 // renaming a region cascades to hosts already using it.
 type Region struct {
 	ID          int64     `json:"id"`
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`
-	Instances   int       `json:"instances"`
+	Agents      int       `json:"agents"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 

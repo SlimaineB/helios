@@ -31,7 +31,7 @@ type Agent struct {
 	runner *ansible.Runner
 	log    *slog.Logger
 
-	instanceID string
+	agentID string
 	hostname   string
 	version    string
 	platform   string
@@ -61,10 +61,7 @@ func New(cfg config.Config, c *client.Client, log *slog.Logger) *Agent {
 	if cfg.Platform != "" {
 		platform = cfg.Platform
 	}
-	var info client.HostInfo
-	if !cfg.InventoryMode {
-		info = hostinfo.Collect(cfg.AnsibleBin)
-	}
+	info := hostinfo.Collect(cfg.AnsibleBin)
 	return &Agent{
 		cfg:          cfg,
 		client:       c,
@@ -81,20 +78,20 @@ func New(cfg config.Config, c *client.Client, log *slog.Logger) *Agent {
 	}
 }
 
-func (a *Agent) ResolveInstanceID(ctx context.Context) error {
-	if a.cfg.InstanceID != "" {
-		a.instanceID = a.cfg.InstanceID
+func (a *Agent) ResolveAgentID(ctx context.Context) error {
+	if a.cfg.AgentID != "" {
+		a.agentID = a.cfg.AgentID
 		return nil
 	}
-	id, err := metadata.InstanceID(ctx, nil)
+	id, err := metadata.AgentID(ctx, nil)
 	if err == nil && id != "" {
-		a.instanceID = strings.TrimSpace(id)
-		a.log.Info("resolved AWS instance id", "instance_id", a.instanceID)
+		a.agentID = strings.TrimSpace(id)
+		a.log.Info("resolved AWS agent id", "agent_id", a.agentID)
 		return nil
 	}
 	hash := sha256.Sum256([]byte(a.hostname + "\n" + machineID()))
-	a.instanceID = "local-" + hex.EncodeToString(hash[:])[:12]
-	a.log.Warn("not on EC2 / metadata unreachable, using local id", "instance_id", a.instanceID)
+	a.agentID = "local-" + hex.EncodeToString(hash[:])[:12]
+	a.log.Warn("not on EC2 / metadata unreachable, using local id", "agent_id", a.agentID)
 	return nil
 }
 
@@ -118,27 +115,27 @@ func (a *Agent) jitterPercent() int {
 	return j
 }
 
-func (a *Agent) instanceIDValue() string {
+func (a *Agent) agentIDValue() string {
 	a.policyMu.RLock()
-	id := a.instanceID
+	id := a.agentID
 	a.policyMu.RUnlock()
 	return id
 }
 
-// adoptInstanceID learns the canonical server-side ID from checkin. The
+// adoptAgentID learns the canonical server-side ID from checkin. The
 // locally derived helper ID is only a bootstrap value; keeping it forever makes
 // every checkin log a mismatch warning.
-func (a *Agent) adoptInstanceID(id string) {
+func (a *Agent) adoptAgentID(id string) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return
 	}
 	a.policyMu.Lock()
-	changed := a.instanceID != id
-	a.instanceID = id
+	changed := a.agentID != id
+	a.agentID = id
 	a.policyMu.Unlock()
 	if changed {
-		a.log.Info("using canonical server instance id", "instance_id", id)
+		a.log.Info("using canonical server agent id", "agent_id", id)
 	}
 }
 
@@ -175,7 +172,7 @@ func (a *Agent) applyScanPolicy(checkin client.CheckinOK) {
 // often than the others.
 func (a *Agent) Run(ctx context.Context) error {
 	a.log.Info("agent starting",
-		"server", a.cfg.Server, "instance_id", a.instanceIDValue(),
+		"server", a.cfg.Server, "agent_id", a.agentIDValue(),
 		"poll", a.pollInterval().String(), "autoheal", a.cfg.AutoHeal)
 
 	go a.heartbeat(ctx)
@@ -286,7 +283,7 @@ func (a *Agent) checkinPayload() client.CheckinIn {
 		pollSecs = 1
 	}
 	return client.CheckinIn{
-		InstanceID:   a.instanceIDValue(),
+		AgentID:   a.agentIDValue(),
 		Version:      a.version,
 		Hostname:     a.hostname,
 		Platform:     a.platform,
@@ -315,16 +312,12 @@ func (a *Agent) heartbeat(ctx context.Context) {
 func (a *Agent) pass(ctx context.Context) {
 	checkin, err := a.client.Checkin(ctx, a.checkinPayload())
 	if err != nil {
-		if a.cfg.InventoryMode {
-			a.log.Warn("runner checkin failed; skipping this pass", "error", err)
-		} else {
-			a.log.Error("checkin failed; skipping all apps and commands", "error", err)
-		}
+		a.log.Error("checkin failed; skipping all apps and commands", "error", err)
 		return
 	}
 
 	a.repoCache = checkin.RepoCache
-	a.adoptInstanceID(checkin.InstanceID)
+	a.adoptAgentID(checkin.AgentID)
 	a.applyScanPolicy(checkin)
 	starts := time.Now()
 	// Register assignments and drop state for apps no longer assigned before
@@ -373,7 +366,7 @@ func (a *Agent) processApps(ctx context.Context, apps []client.Application) {
 
 // processCommands runs independent app queues concurrently while preserving
 // the order of commands for the same app (e.g. apply then check). This avoids
-// a long apply on one host blocking every other app on the same instance.
+// a long apply on one host blocking every other app on the same agent.
 func (a *Agent) processCommands(ctx context.Context, cmds []client.Command) {
 	order, groups := groupCommands(cmds)
 	runPool(a.maxConcurrent(), order, func(appID int64) {
@@ -561,18 +554,16 @@ func (a *Agent) runCheck(ctx context.Context, app client.Application, st *appSta
 	return err
 }
 
-// targetFor builds the SSH/inventory target for the runner push path. The
-// installed agent returns nil, keeping local execution.
+// targetFor builds the SSH/inventory target. The transport is decided per
+// application: an application with an inventory runs over SSH, an application
+// without one runs locally on the agent.
 func (a *Agent) targetFor(app client.Application, repo *gitops.Repo) (*ansible.Target, error) {
-	if !a.cfg.InventoryMode {
-		return nil, nil
-	}
 	if strings.TrimSpace(app.InventorySource) == "hub" {
 		return a.hubTarget(app)
 	}
 	inv := strings.TrimSpace(app.InventoryPath)
 	if inv == "" {
-		return nil, fmt.Errorf("application %q has no inventory_path", app.Name)
+		return nil, nil
 	}
 	if !filepath.IsAbs(inv) {
 		inv = filepath.Join(repo.Dir, inv)
@@ -812,7 +803,7 @@ func (a *Agent) stateByAppID(id int64) *appState {
 
 // pruneStates forgets applications that are no longer assigned. Without this,
 // the state map and the per-app working trees grow forever as applications are
-// deleted or moved to other instances.
+// deleted or moved to other agents.
 func (a *Agent) pruneStates(assigned []client.Application) {
 	keep := make(map[int64]struct{}, len(assigned))
 	for _, app := range assigned {

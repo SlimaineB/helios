@@ -13,12 +13,12 @@ import (
 type Config struct {
 	// Server is the base URL of the central API, e.g. https://hub.example.com.
 	Server string `yaml:"server"`
-	// Token is the per-instance bearer token issued at bootstrap.
+	// Token is the per-agent bearer token issued at bootstrap.
 	Token string `yaml:"token"`
-	// InstanceID is the canonical server-side instance ID. Empty = auto.
-	// When empty on EC2, the agent registers the AWS instance id with the server.
-	InstanceID string `yaml:"instance_id"`
-	// StateDir is where the repo mirrors + runner files live.
+	// AgentID is the canonical server-side agent ID. Empty = auto.
+	// When empty on EC2, the agent registers the AWS agent id with the server.
+	AgentID string `yaml:"agent_id"`
+	// StateDir is where the repo mirrors + ansible files live.
 	StateDir string `yaml:"state_dir"`
 	// PollInterval controls both heartbeat and drift check frequency.
 	PollInterval time.Duration `yaml:"poll_interval"`
@@ -39,17 +39,14 @@ type Config struct {
 	AwsRegion string `yaml:"-"`
 	// AnsibleBin overrides the ansible-playbook binary path.
 	AnsibleBin string `yaml:"ansible_bin"`
-	// InventoryMode switches Ansible from local execution to SSH against hosts
-	// described by an inventory in the application repository. Used by the
-	// runner (push) path; the installed agent leaves it false.
-	InventoryMode bool `yaml:"inventory_mode"`
-	// InventoryHost is the instance's host name in the inventory (--limit).
+	// InventoryHost optionally limits a run to one host (--limit). When an
+	// application defines an inventory, the agent runs it over SSH; an
+	// application without an inventory runs locally on the agent.
 	InventoryHost string `yaml:"inventory_host"`
 	SSHUser       string `yaml:"ssh_user"`
 	SSHKey        string `yaml:"ssh_key"`
 	SSHCommonArgs string `yaml:"ssh_common_args"`
-	// Hostname/Platform let the runner report the managed instance rather than
-	// the runner's own hostname.
+	// Hostname/Platform override what the agent reports about its host.
 	Hostname string `yaml:"hostname"`
 	Platform string `yaml:"platform"`
 }
@@ -93,8 +90,8 @@ func Load(path string) (Config, error) {
 			cfg.Server = v
 		case "TOKEN":
 			cfg.Token = v
-		case "INSTANCE_ID":
-			cfg.InstanceID = v
+		case "AGENT_ID":
+			cfg.AgentID = v
 		case "STATE_DIR":
 			cfg.StateDir = v
 		case "POLL_INTERVAL":
@@ -129,12 +126,14 @@ func Load(path string) (Config, error) {
 			cfg.InsecureSkipVerify = b
 		case "ANSIBLE_BIN":
 			cfg.AnsibleBin = v
+			if b, err := strconv.ParseBool(v); err == nil && b {
+			}
 		case "AWS_REGION":
 			cfg.AwsRegion = v
 		}
 		return nil
 	}
-	for _, name := range []string{"SERVER", "TOKEN", "INSTANCE_ID", "STATE_DIR", "POLL_INTERVAL", "JITTER_PERCENT", "MAX_CONCURRENT_APPS", "AUTOHEAL", "INSECURE", "ANSIBLE_BIN", "AWS_REGION"} {
+	for _, name := range []string{"SERVER", "TOKEN", "AGENT_ID", "STATE_DIR", "POLL_INTERVAL", "JITTER_PERCENT", "MAX_CONCURRENT_APPS", "AUTOHEAL", "INSECURE", "ANSIBLE_BIN", "AWS_REGION"} {
 		if err := applyEnv(name); err != nil {
 			return cfg, err
 		}
@@ -162,9 +161,6 @@ func (c Config) Validate() error {
 	}
 	if c.PollInterval <= 0 {
 		missing = append(missing, "poll_interval")
-	}
-	if c.InventoryMode && strings.TrimSpace(c.InventoryHost) == "" {
-		missing = append(missing, "inventory_host")
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("missing required config: %s", strings.Join(missing, ", "))

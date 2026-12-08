@@ -39,7 +39,6 @@ func main() {
 		tlsKey       = flag.String("tls-key", envutil.Get("HELIOS_TLS_KEY"), "TLS private key file")
 		rbacFile     = flag.String("rbac", envutil.Get("HELIOS_RBAC_FILE"), "RBAC policy file (ArgoCD-style p/g rules)")
 		downloads    = flag.String("downloads", envutil.Get("HELIOS_DOWNLOADS_DIR"), "directory of agent tarballs served under /downloads (optional)")
-		runnerToken  = flag.String("runner-token", envutil.Get("HELIOS_RUNNER_TOKEN"), "shared bearer token for runners (empty disables agentless mode)")
 		repoCacheDir = flag.String("repo-cache-dir", envutil.Get("HELIOS_REPO_CACHE_DIR"), "repo snapshot cache directory (empty disables agent snapshot downloads)")
 		repoCacheTTL = flag.Duration("repo-cache-ttl", envDuration("HELIOS_REPO_CACHE_TTL", 7*24*time.Hour), "delete repo snapshots older than this (0 disables)")
 		repoCacheMax = flag.Int64("repo-cache-max-mb", envInt64("HELIOS_REPO_CACHE_MAX_MB", 2048), "repo snapshot cache size cap in MiB (0 disables)")
@@ -191,20 +190,15 @@ func main() {
 	})
 	srv.SetRetention(ret)
 	srv.SetSettings(api.ServerSettings{
-		Version:       *version,
-		Store:         store.Kind(*dbPath),
-		BaseURL:       *baseURL,
-		TLS:           *tlsCert != "" && *tlsKey != "",
-		SecretKey:     *secretKey != "",
-		RepoCache:     repoCache != nil,
-		RunnerEnabled: *runnerToken != "",
-		GitOps:        true,
+		Version:   *version,
+		Store:     store.Kind(*dbPath),
+		BaseURL:   *baseURL,
+		TLS:       *tlsCert != "" && *tlsKey != "",
+		SecretKey: *secretKey != "",
+		RepoCache: repoCache != nil,
+		GitOps:    true,
 	})
 	srv.SetDownloadsDir(*downloads)
-	srv.SetRunnerToken(*runnerToken)
-	if *runnerToken != "" {
-		log.Info("runner API enabled for runner-mode applications")
-	}
 	gitopsState := envutil.Or("HELIOS_GITOPS_STATE_DIR", "/tmp/helios-gitops")
 	recon := reconciler.New(st, log, gitopsState)
 	srv.SetReconciler(recon)

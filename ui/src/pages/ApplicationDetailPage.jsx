@@ -11,7 +11,7 @@ import { useAuth } from '../App.jsx'
 import { toast } from '../components/Toast.jsx'
 import { useLiveRefresh } from '../hooks/useLiveRefresh.js'
 
-const DETAIL_INSTANCE_LIMIT = 500
+const DETAIL_AGENT_LIMIT = 500
 const ASSIGN_CHOICE_LIMIT = 200
 
 export default function ApplicationDetailPage() {
@@ -21,8 +21,8 @@ export default function ApplicationDetailPage() {
   const [app, setApp] = useState(null)
   const [stats, setStats] = useState(null)
   const [repo, setRepo] = useState(null)
-  const [instances, setInstances] = useState([])
-  const [instancesTotal, setInstancesTotal] = useState(0)
+  const [agents, setAgents] = useState([])
+  const [agentsTotal, setAgentsTotal] = useState(0)
   const [available, setAvailable] = useState([])
   const [availableTotal, setAvailableTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -41,15 +41,15 @@ export default function ApplicationDetailPage() {
       const [statData, repos, page, choices] = await Promise.all([
         api.applicationStats().catch(() => ({ items: [] })),
         api.repositories().catch(() => []),
-        api.instances(`?app_id=${current.id}&limit=${DETAIL_INSTANCE_LIMIT}`),
-        api.instances(`?${project}&not_app_id=${current.id}&limit=${ASSIGN_CHOICE_LIMIT}&compact=1`),
+        api.agents(`?app_id=${current.id}&limit=${DETAIL_AGENT_LIMIT}`),
+        api.agents(`?${project}&not_app_id=${current.id}&limit=${ASSIGN_CHOICE_LIMIT}&compact=1`),
       ])
       setApp(current)
       setStats((statData.items || []).find((item) => item.id === current.id) || null)
       setRepo((repos || []).find((item) =>
         item.url === current.repo_url && (item.project || '') === (current.project || '')) || null)
-      setInstances(page.items || [])
-      setInstancesTotal(Number(page.total) || 0)
+      setAgents(page.items || [])
+      setAgentsTotal(Number(page.total) || 0)
       setAvailable(choices.items || [])
       setAvailableTotal(Number(choices.total) || 0)
     } catch (e) {
@@ -91,7 +91,7 @@ export default function ApplicationDetailPage() {
     if (managedByGitOps(app)) return toast.info(managedTitle(app) || 'Managed by GitOps; edit in Git')
     setConfirm({
       title: 'Unassign application',
-      message: `Unassign "${app.name}" from "${inst.name}"? The application stays on other instances.`,
+      message: `Unassign "${app.name}" from "${inst.name}"? The application stays on other agents.`,
       variant: 'danger',
       onConfirm: async () => {
         setConfirm(null)
@@ -133,9 +133,9 @@ export default function ApplicationDetailPage() {
         app={app}
         stats={stats}
         repo={repo}
-        instances={instances}
-        instancesTotal={instancesTotal}
-        availableInstances={available}
+        agents={agents}
+        agentsTotal={agentsTotal}
+        availableAgents={available}
         availableTotal={availableTotal}
         can={can}
         onEdit={edit}
@@ -152,7 +152,7 @@ export default function ApplicationDetailPage() {
       {varsOpen && (
         <VariableEditor
           title={`Variables · ${app.name}`}
-          subtitle="Application defaults, shared by every assigned host (≈ group_vars). Per-host overrides live on the instance."
+          subtitle="Application defaults, shared by every assigned host (≈ group_vars). Per-host overrides live on the agent."
           load={() => api.appVariables(app.id)}
           save={(items) => api.saveAppVariables(app.id, items)}
           onClose={() => setVarsOpen(false)}

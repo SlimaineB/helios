@@ -3,15 +3,15 @@ import Modal from './Modal.jsx'
 const TERMS = [
   {
     term: 'Application',
-    definition: 'Ansible content tracked at a revision (branch, tag or commit). Creating an application does not run anything until it is assigned to an instance.',
+    definition: 'Ansible content tracked at a revision (branch, tag or commit). Creating an application does not run anything until it is assigned to an agent.',
   },
   {
-    term: 'Instance / host',
-    definition: 'A managed machine. “Instance” is the Helios record for a host, including its project, execution mode and assigned applications.',
+    term: 'Agent / host',
+    definition: 'A managed machine. “Agent” is the Helios record for a host, including its project, execution mode and assigned applications.',
   },
   {
     term: 'Assignment',
-    definition: 'The link between one application and one instance. Variables can be overridden per assignment.',
+    definition: 'The link between one application and one agent. Variables can be overridden per assignment.',
   },
   {
     term: 'Check now',

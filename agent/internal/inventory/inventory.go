@@ -1,4 +1,4 @@
-// Package inventory renders the hub-managed Ansible inventory for the runner.
+// Package inventory renders the hub-managed Ansible inventory for the agent.
 package inventory
 
 import (

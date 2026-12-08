@@ -12,6 +12,7 @@ import (
 
 	"github.com/slim/helios/server/internal/model"
 	"github.com/slim/helios/server/internal/repocache"
+	"github.com/slim/helios/server/internal/store"
 )
 
 func testRepo(t *testing.T) (string, string) {
@@ -48,7 +49,7 @@ func testRepo(t *testing.T) (string, string) {
 func TestAgentSnapshotEndpoint(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()
-	inst := createInstance(t, st, "i1", model.ExecAgent, "")
+	inst := createAgent(t, st, "i1")
 	repo, commit := testRepo(t)
 	app, err := st.CreateApplication(ctx, model.Application{
 		Name: "demo", RepoURL: repo, Branch: "main", Path: "site.yml", Vars: "{}",
@@ -67,7 +68,7 @@ func TestAgentSnapshotEndpoint(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agent/apps/1/snapshot", nil)
 	req.SetPathValue("appId", "1")
-	req = req.WithContext(context.WithValue(req.Context(), ctxInstance, inst))
+	req = req.WithContext(context.WithValue(req.Context(), ctxAgent, inst))
 	rec := httptest.NewRecorder()
 	s.handleAgentSnapshot(rec, req)
 	if rec.Code != http.StatusOK {
@@ -83,7 +84,7 @@ func TestAgentSnapshotEndpoint(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/agent/apps/1/snapshot", nil)
 	req.SetPathValue("appId", "1")
 	req.Header.Set("If-None-Match", `"`+commit+`"`)
-	req = req.WithContext(context.WithValue(req.Context(), ctxInstance, inst))
+	req = req.WithContext(context.WithValue(req.Context(), ctxAgent, inst))
 	rec = httptest.NewRecorder()
 	s.handleAgentSnapshot(rec, req)
 	if rec.Code != http.StatusNotModified {
@@ -94,7 +95,7 @@ func TestAgentSnapshotEndpoint(t *testing.T) {
 func TestAgentSnapshotRequiresAssignment(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()
-	inst := createInstance(t, st, "i1", model.ExecAgent, "")
+	inst := createAgent(t, st, "i1")
 	repo, _ := testRepo(t)
 	if _, err := st.CreateApplication(ctx, model.Application{
 		Name: "demo", RepoURL: repo, Branch: "main", Path: "site.yml", Vars: "{}",
@@ -109,10 +110,21 @@ func TestAgentSnapshotRequiresAssignment(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agent/apps/1/snapshot", nil)
 	req.SetPathValue("appId", "1")
-	req = req.WithContext(context.WithValue(req.Context(), ctxInstance, inst))
+	req = req.WithContext(context.WithValue(req.Context(), ctxAgent, inst))
 	rec := httptest.NewRecorder()
 	s.handleAgentSnapshot(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("unassigned: status %d body %s", rec.Code, rec.Body.String())
 	}
+}
+
+func createAgent(t *testing.T, st store.Store, id string) model.Agent {
+	t.Helper()
+	inst, err := st.CreateAgent(context.Background(), model.Agent{
+		ID: id, Name: id, TokenHash: "tok-" + id,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return inst
 }

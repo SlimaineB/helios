@@ -79,12 +79,6 @@ database:
 healing:
   maxDriftStreak: 3
 
-# SSH runner. The runner API is disabled when no token is configured.
-runner:
-  token: ""
-  # existingSecret: name of a Secret holding key `runner-token`.
-  existingSecret: ""
-
 # Per-replica repo snapshot cache. Agents download an immutable tarball for the
 # resolved commit instead of cloning every repository from the git server.
 # Each pod gets its own ephemeral emptyDir, so no shared PVC or RWX storage is

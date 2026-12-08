@@ -72,34 +72,30 @@ export const api = {
 
   downloads: () => request('GET', '/api/v1/downloads'),
   overview: () => request('GET', '/api/v1/overview'),
-  runners: () => request('GET', '/api/v1/runners'),
-  createRunner: (runner) => request('POST', '/api/v1/runners', runner),
-  updateRunner: (id, runner) => request('PUT', `/api/v1/runners/${id}`, runner),
-  deleteRunner: (id) => request('DELETE', `/api/v1/runners/${id}`),
   drift: (query) => request('GET', `/api/v1/drift${query || ''}`),
-  instances: (query) => request('GET', `/api/v1/instances${query || ''}`),
-  instance: (id) => request('GET', `/api/v1/instances/${id}`),
-  createInstance: (name, project, region = '', tags = []) => request('POST', '/api/v1/instances', { name, project, region, tags }),
-  updateInstance: (id, name, project, region = '', tags = []) => request('PUT', `/api/v1/instances/${id}`, { name, project, region, tags }),
-  deleteInstance: (id) => request('DELETE', `/api/v1/instances/${id}`),
-  assign: (id, appId) => request('POST', `/api/v1/instances/${id}/assign`, { app_id: appId }),
-  unassign: (id, appId) => request('DELETE', `/api/v1/instances/${id}/assign/${appId}`),
-  sync: (id, appId) => request('POST', `/api/v1/instances/${id}/apply`, { app_id: appId }),
-  check: (id, appId) => request('POST', `/api/v1/instances/${id}/check`, { app_id: appId }),
-  runs: (id, query) => request('GET', `/api/v1/instances/${id}/runs${query || ''}`),
+  agents: (query) => request('GET', `/api/v1/agents${query || ''}`),
+  agent: (id) => request('GET', `/api/v1/agents/${id}`),
+  createAgent: (name, project, region = '', tags = []) => request('POST', '/api/v1/agents', { name, project, region, tags }),
+  updateAgent: (id, name, project, region = '', tags = []) => request('PUT', `/api/v1/agents/${id}`, { name, project, region, tags }),
+  deleteAgent: (id) => request('DELETE', `/api/v1/agents/${id}`),
+  assign: (id, appId) => request('POST', `/api/v1/agents/${id}/assign`, { app_id: appId }),
+  unassign: (id, appId) => request('DELETE', `/api/v1/agents/${id}/assign/${appId}`),
+  sync: (id, appId) => request('POST', `/api/v1/agents/${id}/apply`, { app_id: appId }),
+  check: (id, appId) => request('POST', `/api/v1/agents/${id}/check`, { app_id: appId }),
+  runs: (id, query) => request('GET', `/api/v1/agents/${id}/runs${query || ''}`),
   appRuns: (id, query) => request('GET', `/api/v1/applications/${id}/runs${query || ''}`),
   runApplication: (id, mode) => request('POST', `/api/v1/applications/${id}/run`, { mode }),
   runLog: (runId) => request('GET', `/api/v1/runs/${runId}/log`),
 
   setAutoHeal: (id, appId, enabled, inherit) =>
-    request('PUT', `/api/v1/instances/${id}/assign/${appId}/autoheal`, { enabled, inherit }),
-  setInstanceAutoHeal: (id, enabled) =>
-    request('PUT', `/api/v1/instances/${id}/autoheal`, { enabled }),
+    request('PUT', `/api/v1/agents/${id}/assign/${appId}/autoheal`, { enabled, inherit }),
+  setAgentAutoHeal: (id, enabled) =>
+    request('PUT', `/api/v1/agents/${id}/autoheal`, { enabled }),
   setAppAutoHeal: (id, enabled) =>
     request('PUT', `/api/v1/applications/${id}/autoheal`, { enabled }),
 
   setRevision: (id, appId, revision) =>
-    request('PUT', `/api/v1/instances/${id}/assign/${appId}/revision`, { revision }),
+    request('PUT', `/api/v1/agents/${id}/assign/${appId}/revision`, { revision }),
 
   audit: (query) => request('GET', `/api/v1/audit${query || ''}`),
   settings: () => request('GET', '/api/v1/settings'),
@@ -111,8 +107,8 @@ export const api = {
   resetRBAC: () => request('DELETE', '/api/v1/rbac'),
   updateScanning: (scanning) => request('PUT', '/api/v1/settings/scanning', scanning),
   testWebhook: () => request('POST', '/api/v1/settings/webhook/test'),
-  bulkCommands: (action, instanceIds, appId) =>
-    request('POST', '/api/v1/bulk/commands', { action, instance_ids: instanceIds, app_id: appId || 0 }),
+  bulkCommands: (action, agentIds, appId) =>
+    request('POST', '/api/v1/bulk/commands', { action, agent_ids: agentIds, app_id: appId || 0 }),
 
   syncLock: () => request('GET', '/api/v1/sync-lock'),
   setSyncLock: (body) => request('PUT', '/api/v1/sync-lock', body),
@@ -143,9 +139,9 @@ export const api = {
   appVariables: (appId) => request('GET', `/api/v1/applications/${appId}/variables`),
   saveAppVariables: (appId, items) => request('PUT', `/api/v1/applications/${appId}/variables`, { items }),
   assignmentVariables: (instId, appId) =>
-    request('GET', `/api/v1/instances/${instId}/assign/${appId}/variables`),
+    request('GET', `/api/v1/agents/${instId}/assign/${appId}/variables`),
   saveAssignmentVariables: (instId, appId, items) =>
-    request('PUT', `/api/v1/instances/${instId}/assign/${appId}/variables`, { items }),
+    request('PUT', `/api/v1/agents/${instId}/assign/${appId}/variables`, { items }),
 
   repositories: () => request('GET', '/api/v1/repositories'),
   createRepository: (repo) => request('POST', '/api/v1/repositories', repo),
@@ -173,7 +169,7 @@ export function stateLabel(state) {
 // Detect a silent agent. The server sends `online` (and an `offline` state)
 // computed from the poll interval the agent reports; fall back to the same
 // formula for older servers that do not expose it.
-export function instanceOnline(inst, now = Date.now()) {
+export function agentOnline(inst, now = Date.now()) {
   if (!inst) return false
   if (typeof inst.online === 'boolean') return inst.online
   if (!inst.last_seen) return false

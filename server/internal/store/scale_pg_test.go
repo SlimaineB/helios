@@ -36,11 +36,11 @@ func TestPostgresScaleQueries(t *testing.T) {
 	app2 := mkApp(suffix + "-2")
 
 	mkInst := func(id string, tags []string) {
-		if _, err := st.CreateInstance(ctx, model.Instance{ID: id, Name: id, TokenHash: "tok-" + id, Project: project, Region: "eu-west-1", Tags: tags}); err != nil {
-			t.Fatalf("create instance %s: %v", id, err)
+		if _, err := st.CreateAgent(ctx, model.Agent{ID: id, Name: id, TokenHash: "tok-" + id, Project: project, Region: "eu-west-1", Tags: tags}); err != nil {
+			t.Fatalf("create agent %s: %v", id, err)
 		}
-		if err := st.TouchInstance(ctx, id, "v1", id, "linux", 5, now); err != nil {
-			t.Fatalf("touch instance %s: %v", id, err)
+		if err := st.TouchAgent(ctx, id, "v1", id, "linux", 5, now); err != nil {
+			t.Fatalf("touch agent %s: %v", id, err)
 		}
 	}
 	i1 := suffix + "-1"
@@ -57,41 +57,41 @@ func TestPostgresScaleQueries(t *testing.T) {
 	if err := st.Assign(ctx, i2, app2.ID); err != nil {
 		t.Fatalf("assign i2 app2: %v", err)
 	}
-	if _, err := st.CreateRun(ctx, model.Run{InstanceID: i1, AppID: app1.ID, Mode: "check", Status: model.RunDrift, StartedAt: now, FinishedAt: now}); err != nil {
+	if _, err := st.CreateRun(ctx, model.Run{AgentID: i1, AppID: app1.ID, Mode: "check", Status: model.RunDrift, StartedAt: now, FinishedAt: now}); err != nil {
 		t.Fatalf("create drift run: %v", err)
 	}
-	if _, err := st.CreateRun(ctx, model.Run{InstanceID: i2, AppID: app1.ID, Mode: "check", Status: model.RunOK, StartedAt: now, FinishedAt: now}); err != nil {
+	if _, err := st.CreateRun(ctx, model.Run{AgentID: i2, AppID: app1.ID, Mode: "check", Status: model.RunOK, StartedAt: now, FinishedAt: now}); err != nil {
 		t.Fatalf("create ok run: %v", err)
 	}
-	if _, err := st.CreateRun(ctx, model.Run{InstanceID: i2, AppID: app2.ID, Mode: "check", Status: model.RunOK, StartedAt: now, FinishedAt: now}); err != nil {
+	if _, err := st.CreateRun(ctx, model.Run{AgentID: i2, AppID: app2.ID, Mode: "check", Status: model.RunOK, StartedAt: now, FinishedAt: now}); err != nil {
 		t.Fatalf("create app2 ok run: %v", err)
 	}
 	if err := st.SetStuck(ctx, i2, app2.ID, true); err != nil {
 		t.Fatalf("set stuck: %v", err)
 	}
 
-	f := model.InstanceListFilter{Projects: []string{project}, NotAppID: app1.ID, Limit: 20}
-	got, err := st.ListInstancesFiltered(ctx, f)
+	f := model.AgentListFilter{Projects: []string{project}, NotAppID: app1.ID, Limit: 20}
+	got, err := st.ListAgentsFiltered(ctx, f)
 	if err != nil {
 		t.Fatalf("filter not_app_id: %v", err)
 	}
 	if len(got) != 1 || got[0].ID != i3 {
 		t.Fatalf("not_app_id = %+v, want only %s", got, i3)
 	}
-	n, err := st.CountInstancesFiltered(ctx, f)
+	n, err := st.CountAgentsFiltered(ctx, f)
 	if err != nil || n != 1 {
 		t.Fatalf("count not_app_id = %d err=%v, want 1", n, err)
 	}
-	facets, err := st.InstanceFacets(ctx, false, []string{project})
+	facets, err := st.AgentFacets(ctx, false, []string{project})
 	if err != nil {
-		t.Fatalf("instance facets: %v", err)
+		t.Fatalf("agent facets: %v", err)
 	}
 	if len(facets.Apps) != 2 || len(facets.Tags) != 2 {
-		t.Fatalf("instance facets = %+v", facets)
+		t.Fatalf("agent facets = %+v", facets)
 	}
-	stats, err := st.InstanceListStats(ctx, model.InstanceListFilter{Projects: []string{project}})
+	stats, err := st.AgentListStats(ctx, model.AgentListFilter{Projects: []string{project}})
 	if err != nil || stats.Total != 3 {
-		t.Fatalf("instance stats = %+v err=%v", stats, err)
+		t.Fatalf("agent stats = %+v err=%v", stats, err)
 	}
 	appStats, err := st.ApplicationAssignmentStats(ctx, false, []string{project})
 	if err != nil {
@@ -101,10 +101,10 @@ func TestPostgresScaleQueries(t *testing.T) {
 	for _, s := range appStats {
 		byID[s.ID] = s
 	}
-	if s := byID[app1.ID]; s.Instances != 2 || s.Drift != 1 || s.Synced != 1 {
+	if s := byID[app1.ID]; s.Agents != 2 || s.Drift != 1 || s.Synced != 1 {
 		t.Fatalf("app1 stats = %+v", s)
 	}
-	if s := byID[app2.ID]; s.Instances != 1 || s.Stuck != 1 || s.Synced != 1 {
+	if s := byID[app2.ID]; s.Agents != 1 || s.Stuck != 1 || s.Synced != 1 {
 		t.Fatalf("app2 stats = %+v", s)
 	}
 	af := model.AssignmentFilter{Projects: []string{project}}
@@ -117,7 +117,7 @@ func TestPostgresScaleQueries(t *testing.T) {
 		t.Fatalf("drift count = %d err=%v", driftTotal, err)
 	}
 	driftStats, err := st.DriftAssignmentStats(ctx, af)
-	if err != nil || driftStats.Total != 2 || driftStats.Instances != 2 || driftStats.Apps != 2 {
+	if err != nil || driftStats.Total != 2 || driftStats.Agents != 2 || driftStats.Apps != 2 {
 		t.Fatalf("drift stats = %+v err=%v", driftStats, err)
 	}
 	driftFacets, err := st.DriftAssignmentFacets(ctx, false, []string{project})

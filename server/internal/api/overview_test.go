@@ -32,13 +32,13 @@ func TestOverviewAggregatesWithoutListingWholeFleet(t *testing.T) {
 		{"ov-5", "v1", model.StateUnknown, now, "", false, false},
 	}
 	for _, spec := range specs {
-		if _, err := st.CreateInstance(ctx, model.Instance{ID: spec.id, Name: spec.id, TokenHash: "tok-" + spec.id}); err != nil {
+		if _, err := st.CreateAgent(ctx, model.Agent{ID: spec.id, Name: spec.id, TokenHash: "tok-" + spec.id}); err != nil {
 			t.Fatalf("create %s: %v", spec.id, err)
 		}
-		if err := st.TouchInstance(ctx, spec.id, spec.version, spec.id, "linux", 30, spec.seen); err != nil {
+		if err := st.TouchAgent(ctx, spec.id, spec.version, spec.id, "linux", 30, spec.seen); err != nil {
 			t.Fatalf("touch %s: %v", spec.id, err)
 		}
-		if err := st.UpdateInstanceState(ctx, spec.id, spec.state, ""); err != nil {
+		if err := st.UpdateAgentState(ctx, spec.id, spec.state, ""); err != nil {
 			t.Fatalf("state %s: %v", spec.id, err)
 		}
 		if !spec.assign {
@@ -48,7 +48,7 @@ func TestOverviewAggregatesWithoutListingWholeFleet(t *testing.T) {
 			t.Fatalf("assign %s: %v", spec.id, err)
 		}
 		if spec.run != "" {
-			if _, err := st.CreateRun(ctx, model.Run{InstanceID: spec.id, AppID: app.ID, Mode: "check", Status: spec.run, StartedAt: now, FinishedAt: now}); err != nil {
+			if _, err := st.CreateRun(ctx, model.Run{AgentID: spec.id, AppID: app.ID, Mode: "check", Status: spec.run, StartedAt: now, FinishedAt: now}); err != nil {
 				t.Fatalf("run %s: %v", spec.id, err)
 			}
 		}

@@ -20,7 +20,7 @@
 policies:
   # Global deployer: full fleet access across projects.
   - "p, role:deployer, applications, *, *"
-  - "p, role:deployer, instances, *, *"
+  - "p, role:deployer, agents, *, *"
   - "p, role:deployer, commands, *, *"
   - "p, role:deployer, runs, get, *"
   - "p, role:deployer, repositories, *, *"
@@ -30,7 +30,7 @@ policies:
 
   # Tenant example: full access only inside the acme-prod project.
   - "p, role:tenant-acme, applications, *, acme-prod"
-  - "p, role:tenant-acme, instances, *, acme-prod"
+  - "p, role:tenant-acme, agents, *, acme-prod"
   - "p, role:tenant-acme, commands, *, acme-prod"
   - "p, role:tenant-acme, runs, get, acme-prod"
   - "p, role:tenant-acme, repositories, *, acme-prod"

@@ -3,9 +3,9 @@
 #
 # Parameters (replace before use):
 #   HELIOS_SERVER      central API base URL, e.g. http://hub.example.com:8080
-#   HELIOS_TOKEN       per-instance bootstrap token (from "Register instance" in the UI)
-#   HELIOS_INSTANCE_ID the canonical instance id returned at registration (optional:
-#                   the agent auto-resolves the EC2 instance-id when omitted)
+#   HELIOS_TOKEN       agent bootstrap token (from "Register agent" in the UI)
+#   HELIOS_AGENT_ID the canonical agent id returned at registration (optional:
+#                   the agent auto-resolves the EC2 instance ID when omitted)
 #
 # Usage: paste into the EC2 "User data" field when launching the instance,
 # or via Launch Templates / Auto Scaling. On boot the agent installs and

@@ -19,7 +19,7 @@ miniPC cluster (`192.168.1.x`).
 | Git-over-HTTP sink | `repo` (`hack/repo-server`)           | `repo.yaml` (Deployment + ClusterIP) |
 | Container registry | n/a                       | `registry.yaml` (in-cluster `registry:2`, NodePort) |
 | Agents             | `agent-N`                 | `helm/helios-agent` (Deployment or DaemonSet mode) |
-| SSH runner         | n/a                       | `helios-runner` on a VM or a Deployment with SSH reachability to managed hosts |
+| SSH inventory      | n/a                       | an agent on a VM or a Deployment with SSH reachability to managed hosts |
 
 Hosts outside the cluster (bare-metal, VMs) re-use the same agent binary/unit
 (`deploy/install-agent.sh`) and simply point at the hub's LoadBalancer URL.
@@ -135,10 +135,10 @@ IP=$(kubectl -n helios get svc helios-server-helios-server \
 curl -u admin:$PW http://$IP/api/v1/health   # {"status":"ok",...}
 ```
 
-## 4. Bootstrap data (application + instances)
+## 4. Bootstrap data (application + agents)
 
 The hub starts with an empty repository registry. Register the demo playbook
-served by the repo server, then create two agent instances (tokens are shown
+served by the repo server, then create two agent agents (tokens are shown
 once):
 
 ```sh
@@ -148,10 +148,10 @@ app=$(curl -su admin:$PW -X POST $B/api/v1/applications -H 'Content-Type: applic
 app_id=$(echo "$app" | jq -r .id)
 
 for n in 1 2; do
-  reg=$(curl -su admin:$PW -X POST $B/api/v1/instances -H 'Content-Type: application/json' \
+  reg=$(curl -su admin:$PW -X POST $B/api/v1/agents -H 'Content-Type: application/json' \
         -d "{\"name\":\"agent-k8s-$n\"}")
-  id=$(echo "$reg" | jq -r .instance.id)
-  curl -su admin:$PW -X POST $B/api/v1/instances/$id/assign \
+  id=$(echo "$reg" | jq -r .agent.id)
+  curl -su admin:$PW -X POST $B/api/v1/agents/$id/assign \
        -H 'Content-Type: application/json' -d "{\"app_id\":$app_id}"
   echo "$reg" | jq -r .token > /tmp/helios-agent-$n-token.txt
 done
@@ -168,11 +168,11 @@ helm install agent-k8s-1 helm/helios-agent -n helios \
   --set image.tag=latest \
   --set config.server=http://helios-server-helios-server:80 \
   --set config.token=$(cat /tmp/helios-agent-1-token.txt) \
-  --set config.instanceId=ins-xxxxxxxx --set config.pollInterval=30s \
+  --set config.agentId=ins-xxxxxxxx --set config.pollInterval=30s \
   --set config.autoheal=true \
   --set 'securityContext.runAsNonRoot=false' \
   --set 'securityContext.runAsUser=0' --set 'securityContext.runAsGroup=0'
-# repeat for agent-k8s-2 (instance ins-yyyyyyyy, its token)
+# repeat for agent-k8s-2 (agent ins-yyyyyyyy, its token)
 ```
 
 DaemonSet mode (`--set mode=daemonset --set statePersistence.type=hostPath
@@ -181,35 +181,25 @@ reconciling the miniPC hosts themselves; safety requirements (playbooks must
 stay idempotent; drive state — see the root README's convergence notes) still
 apply.
 
-## 6. Runner mode (optional)
+## 6. SSH inventory mode (optional)
 
-Hosts reached by a runner do not run an agent. A `helios-runner` claims tagged
-jobs from the hub and runs Ansible over SSH using the application inventory. The
-managed host needs only `sshd` and `python3`.
+Hosts reached over SSH do not run an agent. An agent on a VM or in a Deployment
+claims commands from the hub and runs Ansible over SSH using the application
+inventory. The managed host needs only `sshd` and `python3`.
 
-Enable the runner API on the hub:
-
-```sh
-helm upgrade --install helios-server helm/helios-server -n helios \
-  -f deploy/k3s/server-values.yaml \
-  --set runner.token="$RUNNER_TOKEN"
-```
-
-Run `helios-runner` on a VM or as a Deployment. It must be able to reach the
-inventory hosts over SSH and needs an SSH key authorized for that account (see
-`deploy/runner.env.example`). Set `HELIOS_RUNNER_TAGS` to the tags it serves. On
-Kubernetes, provide the runner token and SSH key as a Secret and give the pod
-network reachability to the managed hosts:
+Install the agent as usual on a VM that can reach the inventory hosts over SSH,
+and give its account the SSH key authorized for those hosts. On Kubernetes, run
+the agent image as a Deployment with the agent token and SSH key mounted:
 
 ```sh
-kubectl -n helios create secret generic helios-runner \
-  --from-literal=runner-token="$RUNNER_TOKEN" \
-  --from-file=runner_id=/etc/helios/runner_id
+kubectl -n helios create secret generic helios-ssh-agent \
+  --from-literal=agent-token="$AGENT_TOKEN" \
+  --from-file=id_ed25519=/etc/helios/ssh/id_ed25519
 ```
 
-Mark the application as runner mode, choose `runner_tags` matching the runner,
-and pick an inventory source (repo `inventory_path` or a hub-managed inventory).
-See [Runners](RUNNERS.md) and [Inventory](INVENTORY.md).
+Give the application an inventory source (repo `inventory_path` or a
+hub-managed inventory) and assign it to the controller agent. Leave the
+inventory empty to run locally. See [Inventory](INVENTORY.md).
 
 ## 7. Validation
 
@@ -218,12 +208,12 @@ API:
 
 ```sh
 kubectl -n helios logs -l app.kubernetes.io/component=agent --tail=5
-curl -su admin:$PW http://$IP/api/v1/instances |
+curl -su admin:$PW http://$IP/api/v1/agents |
   jq -c '.items[] | {name, state, apps: [.apps[] | {app: .application.name, check: .latest_check.status, apply: .latest_apply.status}]}'
 ```
 
 Expected first cycle: `check=drift (changed:10)` → `apply=ok` → `check=ok`.
-Both instances should report `state: ok`.
+Both agents should report `state: ok`.
 
 ## Customisation notes
 

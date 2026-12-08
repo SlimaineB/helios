@@ -21,16 +21,16 @@ func TestMigrateOldDatabase(t *testing.T) {
 			repo_url TEXT NOT NULL, branch TEXT NOT NULL DEFAULT 'main',
 			path TEXT NOT NULL DEFAULT 'site.yml', vars TEXT NOT NULL DEFAULT '{}',
 			autoheal INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
-		`CREATE TABLE instances (
+		`CREATE TABLE agents (
 			id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
 			version TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'unknown',
 			last_commit TEXT NOT NULL DEFAULT '', last_seen TEXT NOT NULL DEFAULT '',
 			hostname TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '',
 			created_at TEXT NOT NULL)`,
 		`CREATE TABLE assignments (
-			instance_id TEXT NOT NULL, app_id INTEGER NOT NULL, autoheal INTEGER,
+			agent_id TEXT NOT NULL, app_id INTEGER NOT NULL, autoheal INTEGER,
 			last_check_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
-			PRIMARY KEY (instance_id, app_id))`,
+			PRIMARY KEY (agent_id, app_id))`,
 	} {
 		if _, err := db.Exec(ddl); err != nil {
 			t.Fatal(err)
@@ -39,10 +39,10 @@ func TestMigrateOldDatabase(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO applications (name, repo_url, created_at) VALUES ('legacy','http://repo/x.git','2024-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO instances (id,name,token_hash,created_at) VALUES ('ins-old','old','hash','2024-01-01T00:00:00Z')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO agents (id,name,token_hash,created_at) VALUES ('ins-old','old','hash','2024-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO assignments (instance_id,app_id,created_at) VALUES ('ins-old',1,'2024-01-01T00:00:00Z')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO assignments (agent_id,app_id,created_at) VALUES ('ins-old',1,'2024-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
@@ -60,9 +60,9 @@ func TestMigrateOldDatabase(t *testing.T) {
 	if app.Project != "" || app.IgnorePaths != "" || app.SyncInterval != 0 {
 		t.Fatalf("new app columns not defaulted: %+v", app)
 	}
-	inst, err := st.GetInstance(context.Background(), "ins-old")
+	inst, err := st.GetAgent(context.Background(), "ins-old")
 	if err != nil {
-		t.Fatalf("get legacy instance: %v", err)
+		t.Fatalf("get legacy agent: %v", err)
 	}
 	if inst.Tags == nil || len(inst.Tags) != 0 {
 		t.Fatalf("tags = %v, want empty non-nil slice", inst.Tags)

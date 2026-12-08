@@ -4,7 +4,7 @@ import {
   Globe2, ZoomIn, ZoomOut, Maximize2, LocateFixed,
   RefreshCw, Server, PowerOff, CircleDot,
 } from 'lucide-react'
-import { api, instanceOnline } from '../api/client.js'
+import { api, agentOnline } from '../api/client.js'
 import { toast } from '../components/Toast.jsx'
 import { SkeletonCard } from '../components/Skeleton.jsx'
 import FleetTabs from '../components/FleetTabs.jsx'
@@ -118,7 +118,7 @@ function detectLocation(inst) {
 }
 
 const hostState = (inst) => {
-  if (!instanceOnline(inst)) return 'offline'
+  if (!agentOnline(inst)) return 'offline'
   const state = inst.state
   if (state === 'ok' || state === 'drift' || state === 'error') return state
   return 'unknown'
@@ -129,11 +129,11 @@ const STATE_LABEL = {
 }
 const STATE_ORDER = { error: 0, drift: 1, offline: 2, unknown: 2, ok: 3 }
 
-function layoutMarkers(instances) {
+function layoutMarkers(agents) {
   const groups = new Map()
   const located = []
   const unknown = []
-  for (const inst of instances) {
+  for (const inst of agents) {
     const loc = detectLocation(inst)
     if (!loc) { unknown.push(inst); continue }
     if (!groups.has(loc.label)) groups.set(loc.label, [])
@@ -159,7 +159,7 @@ function layoutMarkers(instances) {
 }
 
 export default function WorldMap() {
-  const [instances, setInstances] = useState(null)
+  const [agents, setAgents] = useState(null)
   const [apps, setApps] = useState([])
   const [loading, setLoading] = useState(true)
   const [fleetTotal, setFleetTotal] = useState(0)
@@ -185,7 +185,7 @@ export default function WorldMap() {
         if (appFilter) params.set('app_id', appFilter)
         if (stateFilter) params.set('state', stateFilter)
         if (offset === 0) params.set('facets', '1')
-        const d = await api.instances(`?${params}`)
+        const d = await api.agents(`?${params}`)
         if (seq !== requestSeq.current) return
         const items = Array.isArray(d.items) ? d.items : []
         if (offset === 0) setApps(d.facets?.apps || [])
@@ -195,7 +195,7 @@ export default function WorldMap() {
         offset += items.length
       }
       if (seq === requestSeq.current) {
-        setInstances(all)
+        setAgents(all)
         setFleetTotal(Number.isFinite(total) ? total : all.length)
         setFleetTruncated((Number.isFinite(total) ? total : all.length) > all.length)
       }
@@ -230,8 +230,8 @@ export default function WorldMap() {
   }, [loading])
 
   const { located, unknown } = useMemo(
-    () => layoutMarkers(instances || []),
-    [instances]
+    () => layoutMarkers(agents || []),
+    [agents]
   )
 
   const appOptions = useMemo(
@@ -273,7 +273,7 @@ export default function WorldMap() {
   }
   const onPointerUp = () => { drag.current = null }
 
-  const focusInstance = (inst) => {
+  const focusAgent = (inst) => {
     setSelected(inst.id)
     const marker = located.find((m) => m.inst.id === inst.id)
     const loc = marker?.loc || detectLocation(inst)
@@ -287,7 +287,7 @@ export default function WorldMap() {
 
   const reset = () => { setView({ k: 1, x: 0, y: 0 }); setSelected(null) }
 
-  if (loading && !instances) {
+  if (loading && !agents) {
     return (
       <section>
         <h1>World map</h1>
@@ -391,7 +391,7 @@ export default function WorldMap() {
                     onPointerDown={(e) => e.stopPropagation()}
                     onMouseEnter={() => setHover({ inst: m.inst, sx, sy, loc: m.loc })}
                     onMouseLeave={() => setHover(null)}
-                    onClick={(e) => { e.stopPropagation(); focusInstance(m.inst) }}
+                    onClick={(e) => { e.stopPropagation(); focusAgent(m.inst) }}
                   >
                     <circle className="wm-halo" r={15} />
                     <circle className="wm-dot" r={7} />
@@ -449,7 +449,7 @@ export default function WorldMap() {
                   <button
                     type="button"
                     className={`wm-item${selected === m.inst.id ? ' selected' : ''}`}
-                    onClick={() => focusInstance(m.inst)}
+                    onClick={() => focusAgent(m.inst)}
                   >
                     <span className={`dot ${st}`} />
                     <span className="wm-item-main">
@@ -468,7 +468,7 @@ export default function WorldMap() {
             })}
             {visibleUnknown.map((inst) => (
               <li key={inst.id}>
-                <Link to={`/instances/${inst.id}`} className="wm-item unknown-loc">
+                <Link to={`/agents/${inst.id}`} className="wm-item unknown-loc">
                   <span className={`dot ${hostState(inst)}`} />
                   <span className="wm-item-main">
                     <span className="wm-item-name">{inst.name}</span>
@@ -485,7 +485,7 @@ export default function WorldMap() {
           {unknown.length > 0 && (
             <p className="wm-hint">
               <Server size={13} /> {unknown.length} host{unknown.length === 1 ? '' : 's'} have no recognizable location.
-              Set the instance <strong>region</strong> (or add a token like <code>eu</code>, <code>us</code>, <code>de</code> to the name).
+              Set the agent <strong>region</strong> (or add a token like <code>eu</code>, <code>us</code>, <code>de</code> to the name).
             </p>
           )}
         </aside>

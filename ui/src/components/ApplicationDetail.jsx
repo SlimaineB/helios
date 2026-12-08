@@ -92,9 +92,9 @@ export default function ApplicationDetail({
   app,
   stats,
   repo,
-  instances,
-  instancesTotal = 0,
-  availableInstances,
+  agents,
+  agentsTotal = 0,
+  availableAgents,
   availableTotal = 0,
   can,
   onEdit,
@@ -197,31 +197,30 @@ export default function ApplicationDetail({
     }
   }
 
-  const s = stats || { instances: 0, drift: 0, error: 0, stuck: 0 }
-  const isRunner = app.execution_mode === 'runner'
+  const s = stats || { agents: 0, drift: 0, error: 0, stuck: 0 }
+  const ssh = app.inventory_source === 'hub' || !!app.inventory_path
+  const inventoryLabel = app.inventory_source === 'hub' ? 'Helios-managed' : (app.inventory_path || 'local')
   const unhealthy = s.error + s.stuck
   const health = unhealthy > 0
     ? 'failed'
-    : s.instances === 0
+    : s.agents === 0
       ? 'unknown'
       : s.drift > 0
         ? 'drift'
         : 'ok'
-  const healthLabel = isRunner
-    ? 'Runner mode'
-    : unhealthy > 0
-      ? `${unhealthy} failed`
-      : s.instances === 0
-        ? 'Unassigned'
-        : s.drift > 0
-          ? `${s.drift} in drift`
-          : 'Synced'
+  const healthLabel = unhealthy > 0
+    ? `${unhealthy} failed`
+    : s.agents === 0
+      ? 'Unassigned'
+      : s.drift > 0
+        ? `${s.drift} in drift`
+        : 'Synced'
 
   const repoLabel = repo?.name && repo.name !== app.repo_url
     ? repo.name
     : shortRepo(app.repo_url)
 
-  const assigned = (instances || [])
+  const assigned = (agents || [])
     .map((inst) => ({
       inst,
       assignment: (inst.apps || []).find(
@@ -230,14 +229,14 @@ export default function ApplicationDetail({
     }))
     .filter(({ assignment }) => !!assignment)
 
-  const available = availableInstances || []
+  const available = availableAgents || []
   const inventoryHostCount = (inventory?.groups || [])
     .reduce((total, group) => total + (group.hosts?.length || 0), 0)
 
   const runJob = async (mode) => {
     try {
       await api.runApplication(app.id, mode)
-      toast.success(mode === 'apply' ? 'Apply queued on the runner fleet' : 'Check queued on the runner fleet')
+      toast.success(mode === 'apply' ? 'Apply queued on assigned agents' : 'Check queued on assigned agents')
     } catch (e) {
       toast.error(e.message)
     }
@@ -268,9 +267,8 @@ export default function ApplicationDetail({
             <HealthBadge state={health} label={healthLabel} size={16} />
             <span className="project-badge">{projectLabel(app.project)}</span>
             <GitOpsBadge obj={app} />
-            {isRunner
-              ? <span className="runner-mode-tag accent">runner</span>
-              : <span className="detail-chip"><Server size={13} /> {s.instances} instance{s.instances === 1 ? '' : 's'}</span>}
+            <span className="detail-chip"><Server size={13} /> {s.agents} agent{s.agents === 1 ? '' : 's'}</span>
+            <span className="detail-chip">{ssh ? 'SSH' : 'Local'}</span>
             <span className="detail-chip"><GitBranch size={13} /> {app.branch || '—'}</span>
             {s.revision && (
               <span className="detail-chip"><GitCommit size={13} /> {s.revision.slice(0, 7)}</span>
@@ -278,7 +276,7 @@ export default function ApplicationDetail({
           </div>
         </div>
         <div className="detail-head-actions">
-          {isRunner && can('commands', 'create') && (
+          {can('commands', 'create') && s.agents > 0 && (
             <>
               <button type="button" className="btn" onClick={() => runJob('apply')}>
                 <Play size={15} /> Apply
@@ -288,7 +286,7 @@ export default function ApplicationDetail({
               </button>
             </>
           )}
-          <Link className="btn ghost" to={isRunner ? '/runners' : `/instances?app=${app.id}`}>
+          <Link className="btn ghost" to={`/agents?app=${app.id}`}>
             <Server size={15} /> Open fleet
           </Link>
           <button type="button" className="btn ghost" disabled={readOnly || !can('applications', 'update')} title={managedTitle(app)} onClick={() => onEdit(app)}>
@@ -306,18 +304,16 @@ export default function ApplicationDetail({
         </div>
       </div>
 
-      {isRunner && (
+      {ssh && (
         <div className="settings-note">
           <Server size={15} />
           <span>
-            Runner mode: jobs are dispatched to the tagged bastion fleet. Targets are only in the
-            inventory; no agent is installed on them.
-            {(app.runner_tags || []).length ? ` Tags: ${app.runner_tags.join(', ')}.` : ' Any runner may claim the job.'}
+            SSH mode: the agent runs the playbook against <span className="mono">{inventoryLabel}</span>.
+            No agent is installed on the target hosts.
           </span>
         </div>
       )}
 
-      {!isRunner && (
       <div className="host-setting-bar">
         <div className="host-setting-copy">
           <strong>Auto-apply on drift</strong>
@@ -340,16 +336,13 @@ export default function ApplicationDetail({
           <span className="slider" />
         </label>
       </div>
-      )}
 
-      {!isRunner && (
       <div className="stats">
-        <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{s.instances}</span><span className="stat-label">Instances</span></div>
+        <div className="stat-card"><span className="stat-dot total" /><span className="stat-num">{s.agents}</span><span className="stat-label">Agents</span></div>
         <div className="stat-card"><span className="stat-dot ok" /><span className="stat-num">{s.synced}</span><span className="stat-label">Synced</span></div>
         <div className="stat-card"><span className="stat-dot drift" /><span className="stat-num">{s.drift}</span><span className="stat-label">Drift</span></div>
         <div className="stat-card"><span className="stat-dot error" /><span className="stat-num">{unhealthy}</span><span className="stat-label">Failed</span></div>
       </div>
-      )}
 
       <details className="detail-panel" open>
         <summary><Settings2 size={15} /> Configuration</summary>
@@ -369,11 +362,7 @@ export default function ApplicationDetail({
             </div>
             <div className="detail">
               <label>Execution</label>
-              <div className="value">{isRunner ? 'runner fleet' : 'agent on each host'}</div>
-            </div>
-            <div className="detail">
-              <label>Runner tags</label>
-              <div className="value mono">{isRunner ? ((app.runner_tags || []).join(', ') || 'any') : '—'}</div>
+              <div className="value">{ssh ? 'SSH from agent' : 'Local on agent'}</div>
             </div>
             <div className="detail">
               <label>Tags</label>
@@ -381,18 +370,16 @@ export default function ApplicationDetail({
             </div>
             <div className="detail">
               <label>Inventory</label>
-              <div className="value mono">{app.inventory_source === 'hub' ? 'Helios-managed' : (app.inventory_path || '—')}</div>
+              <div className="value mono">{inventoryLabel}</div>
             </div>
             <div className="detail">
               <label>Branch</label>
               <div className="value mono">{app.branch || '—'}</div>
             </div>
-            {!isRunner && (
             <div className="detail">
               <label>Check interval</label>
               <div className="value">{app.sync_interval ? `${app.sync_interval}s` : 'inherit (0)'}</div>
             </div>
-            )}
             <div className="detail">
               <label>Latest revision</label>
               <div className="value">
@@ -448,7 +435,7 @@ export default function ApplicationDetail({
                   <Info size={14} />
                   <div>
                     <strong>Dynamic inventory</strong>
-                    <p className="muted">Hosts are resolved by the runner when Ansible runs. The hub cannot preview them.</p>
+                    <p className="muted">Hosts are resolved by the agent when Ansible runs. The hub cannot preview them.</p>
                     {(inventory.dynamic_files || []).length > 0 && (
                       <ul className="mono">
                         {inventory.dynamic_files.map((file) => <li key={file}>{file}</li>)}
@@ -566,24 +553,22 @@ export default function ApplicationDetail({
       </details>
       )}
 
-      {!isRunner && (
-      <>
       <h2 className="detail-section-heading">
-        <Server size={16} /> Assigned instances
+        <Server size={16} /> Assigned agents
         <span className="muted detail-count">{assigned.length}</span>
       </h2>
 
       {onAssign && available.length > 0 && (
         <div className="filters">
-          <label htmlFor="assign-instance">Assign instance</label>
+          <label htmlFor="assign-agent">Assign agent</label>
           <select
-            id="assign-instance"
+            id="assign-agent"
             value={assignTo}
             disabled={readOnly}
             title={managedTitle(app)}
             onChange={(e) => setAssignTo(e.target.value)}
           >
-            <option value="">Choose an instance…</option>
+            <option value="">Choose an agent…</option>
             {available.map((inst) => (
               <option key={inst.id} value={inst.id}>
                 {inst.name} · {projectLabel(inst.project)}
@@ -593,7 +578,7 @@ export default function ApplicationDetail({
           <button
             type="button"
             className="btn"
-            disabled={!assignTo || assigning || readOnly || !can('instances', 'update')}
+            disabled={!assignTo || assigning || readOnly || !can('agents', 'update')}
             title={managedTitle(app)}
             onClick={assign}
           >
@@ -607,15 +592,15 @@ export default function ApplicationDetail({
 
       {assigned.length === 0 ? (
         <div className="empty">
-          <p className="muted">This application is not assigned to any instance yet.</p>
+          <p className="muted">This application is not assigned to any agent yet.</p>
         </div>
       ) : (
         <>
-          <div className="table-wrap app-instances-table">
+          <div className="table-wrap app-agents-table">
             <table className="grid">
               <thead>
                 <tr>
-                  <th>Instance</th>
+                  <th>Agent</th>
                   <th style={{ width: '160px' }}>Project</th>
                   <th style={{ width: '120px' }}>State</th>
                   <th style={{ width: '190px' }}>Last check</th>
@@ -630,7 +615,7 @@ export default function ApplicationDetail({
                     <tr key={inst.id}>
                       <td>
                         <div className="cell-title">
-                          <Link className="entity-link" to={`/instances/${inst.id}`}>
+                          <Link className="entity-link" to={`/agents/${inst.id}`}>
                             <strong>{inst.name}</strong>
                           </Link>
                           <span className="cell-sub mono">{inst.id}</span>
@@ -645,9 +630,9 @@ export default function ApplicationDetail({
                           label={`Actions for ${inst.name}`}
                           items={[
                             {
-                              label: state === 'drift' ? 'Review drift' : 'Open instance',
+                              label: state === 'drift' ? 'Review drift' : 'Open agent',
                               icon: ExternalLink,
-                              to: `/instances/${inst.id}`,
+                              to: `/agents/${inst.id}`,
                             },
                             onUnassign ? { separator: true } : null,
                             onUnassign
@@ -655,7 +640,7 @@ export default function ApplicationDetail({
                                   label: 'Unassign application',
                                   icon: Trash2,
                                   danger: true,
-                                  disabled: assignmentReadOnly || !can('instances', 'update'),
+                                  disabled: assignmentReadOnly || !can('agents', 'update'),
                                   title: managedTitle(assignment) || managedTitle(app),
                                   onClick: () => onUnassign(inst),
                                 }
@@ -669,23 +654,12 @@ export default function ApplicationDetail({
               </tbody>
             </table>
           </div>
-          {instancesTotal > assigned.length && (
+          {agentsTotal > assigned.length && (
             <p className="table-note muted">
-              Showing {assigned.length} of {instancesTotal} assigned instances. Open the Instances view to page through all of them.
+              Showing {assigned.length} of {agentsTotal} assigned agents. Open the Agents view to page through all of them.
             </p>
           )}
         </>
-      )}
-      </>
-      )}
-
-      {isRunner && (
-        <div className="empty">
-          <p className="muted">
-            This application is dispatched as jobs to the runner fleet. Track runners and recent jobs on the
-            <Link className="entity-link" to="/runners"> Runners page</Link>.
-          </p>
-        </div>
       )}
 
     </section>

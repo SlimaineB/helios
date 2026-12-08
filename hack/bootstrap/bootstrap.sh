@@ -2,7 +2,7 @@
 # One-shot bootstrap for the docker-compose harness.
 # 1. waits for the API
 # 2. creates the "demo" application (repo served by the git container)
-# 3. registers N instances, assigns the app, writes /conf/agent-N.yaml
+# 3. registers N agents, assigns the app, writes /conf/agent-N.yaml
 set -e
 
 env_compat() {
@@ -41,57 +41,57 @@ if [ "$app_id" = "null" ] || [ -z "$app_id" ]; then
 fi
 echo "application '$APP_NAME' id=$app_id"
 
-# resolve_instance returns the id of an instance by name from the paginated
-# /api/v1/instances envelope ({items,total,limit,offset}).
-resolve_instance() {
-  curl -sf $CURL_AUTH "$BASE/api/v1/instances?limit=500" | jq -r --arg n "$1" 'first(.items[] | select(.name==$n) | .id)'
+# resolve_agent returns the id of an agent by name from the paginated
+# /api/v1/agents envelope ({items,total,limit,offset}).
+resolve_agent() {
+  curl -sf $CURL_AUTH "$BASE/api/v1/agents?limit=500" | jq -r --arg n "$1" 'first(.items[] | select(.name==$n) | .id)'
 }
 
 for n in $(seq 1 "$NUM_AGENTS"); do
-  inst_name="agent-$n"
+  agent_name="agent-$n"
 
-  # Prefer the exact instance already configured for this agent (avoids
+  # Prefer the exact agent already configured for this agent (avoids
   # pivoting to a same-named duplicate on re-runs); fall back to the name.
   configured=""
   if [ -f "/conf/agent-$n.yaml" ]; then
-    configured=$(sed -n 's/^instance_id: //p' "/conf/agent-$n.yaml")
+    configured=$(sed -n 's/^agent_id: //p' "/conf/agent-$n.yaml")
   fi
   existing=""
   if [ -n "$configured" ]; then
-    existing=$(curl -sf $CURL_AUTH "$BASE/api/v1/instances/$configured" | jq -r '.id' 2>/dev/null || true)
+    existing=$(curl -sf $CURL_AUTH "$BASE/api/v1/agents/$configured" | jq -r '.id' 2>/dev/null || true)
   fi
   if [ -z "$existing" ] || [ "$existing" = "null" ]; then
-    existing=$(resolve_instance "$inst_name")
+    existing=$(resolve_agent "$agent_name")
   fi
 
-  # Idempotent: reuse the existing instance when present.
+  # Idempotent: reuse the existing agent when present.
   if [ -n "$existing" ] && [ "$existing" != "null" ]; then
-    inst_id="$existing"
-    echo "reusing existing $inst_name id=$inst_id"
+    agent_id="$existing"
+    echo "reusing existing $agent_name id=$agent_id"
     # Token is only shown at creation: reuse the last written config if present.
     if [ -f "/conf/agent-$n.yaml" ]; then
       token=$(sed -n 's/^token: //p' "/conf/agent-$n.yaml")
     else
-      echo "no stored config for $inst_name, skipping token regeneration" >&2
+      echo "no stored config for $agent_name, skipping token regeneration" >&2
       continue
     fi
   else
-    reg=$(curl -sf $CURL_AUTH -X POST "$BASE/api/v1/instances" \
+    reg=$(curl -sf $CURL_AUTH -X POST "$BASE/api/v1/agents" \
       -H 'Content-Type: application/json' \
-      -d "{\"name\":\"$inst_name\"}")
-    inst_id=$(echo "$reg" | jq -r '.instance.id')
+      -d "{\"name\":\"$agent_name\"}")
+    agent_id=$(echo "$reg" | jq -r '.agent.id')
     token=$(echo "$reg" | jq -r '.token')
-    echo "registered $inst_name id=$inst_id"
+    echo "registered $agent_name id=$agent_id"
   fi
 
-  curl -sf $CURL_AUTH -X POST "$BASE/api/v1/instances/$inst_id/assign" \
+  curl -sf $CURL_AUTH -X POST "$BASE/api/v1/agents/$agent_id/assign" \
     -H 'Content-Type: application/json' \
     -d "{\"app_id\":$app_id}" >/dev/null || true
 
   cat > "/conf/agent-$n.yaml" <<EOF
 server: $BASE
 token: $token
-instance_id: $inst_id
+agent_id: $agent_id
 state_dir: /var/lib/helios
 poll_interval: 5s
 max_concurrent_apps: 4

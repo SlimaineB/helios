@@ -39,8 +39,8 @@ func TestUIMiddleware(t *testing.T) {
 		wantCache  string
 	}{
 		{"asset", "/assets/app.js", http.StatusOK, "app", "public, max-age=31536000, immutable"},
-		{"spa route", "/instances/one", http.StatusOK, "index", "no-cache"},
-		{"spa route trailing slash", "/instances/", http.StatusOK, "index", "no-cache"},
+		{"spa route", "/agents/one", http.StatusOK, "index", "no-cache"},
+		{"spa route trailing slash", "/agents/", http.StatusOK, "index", "no-cache"},
 		{"missing asset", "/assets/missing.js", http.StatusNotFound, "", "no-cache"},
 		{"api passthrough", "/api/v1/health", http.StatusTeapot, "", ""},
 	}

@@ -9,7 +9,7 @@ import (
 	"github.com/slim/helios/server/internal/model"
 )
 
-func TestInstanceFilteringAndBatchLoaders(t *testing.T) {
+func TestAgentFilteringAndBatchLoaders(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "scale.db"))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
@@ -30,64 +30,64 @@ func TestInstanceFilteringAndBatchLoaders(t *testing.T) {
 		t.Fatalf("save app vars: %v", err)
 	}
 
-	mk := func(id, project, region string, tags []string, mode string, seen time.Time, state string) model.Instance {
-		inst, err := st.CreateInstance(ctx, model.Instance{ID: id, Name: id, TokenHash: "tok-" + id, Project: project, Region: region, Tags: tags, ExecutionMode: mode})
+	mk := func(id, project, region string, tags []string, seen time.Time, state string) model.Agent {
+		inst, err := st.CreateAgent(ctx, model.Agent{ID: id, Name: id, TokenHash: "tok-" + id, Project: project, Region: region, Tags: tags})
 		if err != nil {
-			t.Fatalf("create instance %s: %v", id, err)
+			t.Fatalf("create agent %s: %v", id, err)
 		}
-		if err := st.TouchInstance(ctx, id, "v1", id, "linux", 5, seen); err != nil {
-			t.Fatalf("touch instance %s: %v", id, err)
+		if err := st.TouchAgent(ctx, id, "v1", id, "linux", 5, seen); err != nil {
+			t.Fatalf("touch agent %s: %v", id, err)
 		}
-		if err := st.UpdateInstanceState(ctx, id, state, ""); err != nil {
-			t.Fatalf("state instance %s: %v", id, err)
+		if err := st.UpdateAgentState(ctx, id, state, ""); err != nil {
+			t.Fatalf("state agent %s: %v", id, err)
 		}
 		return inst
 	}
-	web1 := mk("web-1", "prod", "eu-west-1", []string{"prod", "team-a"}, model.ExecAgent, now, model.StateDrift)
-	web2 := mk("web-2", "", "us-east-1", []string{"prod"}, model.ExecAgent, now.Add(-20*time.Minute), model.StateOK)
-	web3 := mk("web-3", "staging", "eu-west-1", []string{"staging"}, model.ExecAgent, now, model.StateUnknown)
+	web1 := mk("web-1", "prod", "eu-west-1", []string{"prod", "team-a"}, now, model.StateDrift)
+	web2 := mk("web-2", "", "us-east-1", []string{"prod"}, now.Add(-20*time.Minute), model.StateOK)
+	web3 := mk("web-3", "staging", "eu-west-1", []string{"staging"}, now, model.StateUnknown)
 
 	for _, id := range []string{web1.ID, web2.ID, web3.ID} {
 		if err := st.Assign(ctx, id, app.ID); err != nil {
 			t.Fatalf("assign %s: %v", id, err)
 		}
 	}
-	old, err := st.CreateRun(ctx, model.Run{InstanceID: web1.ID, AppID: app.ID, Mode: "check", Status: model.RunOK, StartedAt: now.Add(-time.Hour), FinishedAt: now.Add(-time.Hour)})
+	old, err := st.CreateRun(ctx, model.Run{AgentID: web1.ID, AppID: app.ID, Mode: "check", Status: model.RunOK, StartedAt: now.Add(-time.Hour), FinishedAt: now.Add(-time.Hour)})
 	if err != nil {
 		t.Fatalf("create old run: %v", err)
 	}
-	drift, err := st.CreateRun(ctx, model.Run{InstanceID: web1.ID, AppID: app.ID, Mode: "check", Status: model.RunDrift, StartedAt: now, FinishedAt: now})
+	drift, err := st.CreateRun(ctx, model.Run{AgentID: web1.ID, AppID: app.ID, Mode: "check", Status: model.RunDrift, StartedAt: now, FinishedAt: now})
 	if err != nil {
 		t.Fatalf("create drift run: %v", err)
 	}
-	if _, err := st.CreateRun(ctx, model.Run{InstanceID: web2.ID, AppID: app.ID, Mode: "check", Status: model.RunOK, StartedAt: now, FinishedAt: now}); err != nil {
+	if _, err := st.CreateRun(ctx, model.Run{AgentID: web2.ID, AppID: app.ID, Mode: "check", Status: model.RunOK, StartedAt: now, FinishedAt: now}); err != nil {
 		t.Fatalf("create ok run: %v", err)
 	}
 
 	cases := []struct {
 		name string
-		f    model.InstanceListFilter
+		f    model.AgentListFilter
 		want []string
 	}{
-		{"all", model.InstanceListFilter{AllProjects: true}, []string{"web-1", "web-2", "web-3"}},
-		{"query", model.InstanceListFilter{AllProjects: true, Query: "web-2"}, []string{"web-2"}},
-		{"app search", model.InstanceListFilter{AllProjects: true, Query: "web"}, []string{"web-1", "web-2", "web-3"}},
-		{"multi term", model.InstanceListFilter{AllProjects: true, Query: "web staging"}, []string{"web-3"}},
-		{"tag", model.InstanceListFilter{AllProjects: true, Tag: "PROD"}, []string{"web-1", "web-2"}},
-		{"project", model.InstanceListFilter{AllProjects: true, HasProject: true, Project: "prod"}, []string{"web-1"}},
-		{"global project", model.InstanceListFilter{AllProjects: true, HasProject: true}, []string{"web-2"}},
-		{"app", model.InstanceListFilter{AllProjects: true, AppID: app.ID}, []string{"web-1", "web-2", "web-3"}},
-		{"state drift", model.InstanceListFilter{AllProjects: true, State: model.StateDrift}, []string{"web-1"}},
-		{"state ok", model.InstanceListFilter{AllProjects: true, State: model.StateOK}, []string{"web-2"}},
-		{"state unknown", model.InstanceListFilter{AllProjects: true, State: model.StateUnknown}, []string{"web-3"}},
-		{"online", model.InstanceListFilter{AllProjects: true, OnlineOnly: true}, []string{"web-1", "web-3"}},
-		{"offline", model.InstanceListFilter{AllProjects: true, State: model.StateOffline}, []string{"web-2"}},
-		{"scoped", model.InstanceListFilter{Projects: []string{"prod"}}, []string{"web-1"}},
-		{"scoped empty", model.InstanceListFilter{}, []string{}},
+		{"all", model.AgentListFilter{AllProjects: true}, []string{"web-1", "web-2", "web-3"}},
+		{"query", model.AgentListFilter{AllProjects: true, Query: "web-2"}, []string{"web-2"}},
+		{"app search", model.AgentListFilter{AllProjects: true, Query: "web"}, []string{"web-1", "web-2", "web-3"}},
+		{"multi term", model.AgentListFilter{AllProjects: true, Query: "web staging"}, []string{"web-3"}},
+		{"tag", model.AgentListFilter{AllProjects: true, Tag: "PROD"}, []string{"web-1", "web-2"}},
+		{"project", model.AgentListFilter{AllProjects: true, HasProject: true, Project: "prod"}, []string{"web-1"}},
+		{"global project", model.AgentListFilter{AllProjects: true, HasProject: true}, []string{"web-2"}},
+		{"app", model.AgentListFilter{AllProjects: true, AppID: app.ID}, []string{"web-1", "web-2", "web-3"}},
+		{"state drift", model.AgentListFilter{AllProjects: true, State: model.StateDrift}, []string{"web-1"}},
+		{"state ok", model.AgentListFilter{AllProjects: true, State: model.StateOK}, []string{"web-2"}},
+		{"state unknown", model.AgentListFilter{AllProjects: true, State: model.StateUnknown}, []string{"web-3"}},
+		{"online", model.AgentListFilter{AllProjects: true, OnlineOnly: true}, []string{"web-1", "web-3"}},
+		{"offline", model.AgentListFilter{AllProjects: true, State: model.StateOffline}, []string{"web-2"}},
+		{"scoped", model.AgentListFilter{Projects: []string{"prod"}}, []string{"web-1"}},
+		{"scoped empty", model.AgentListFilter{}, []string{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := st.ListInstancesFiltered(ctx, tc.f)
+			got, err := st.ListAgentsFiltered(ctx, tc.f)
 			if err != nil {
 				t.Fatalf("list: %v", err)
 			}
@@ -103,19 +103,19 @@ func TestInstanceFilteringAndBatchLoaders(t *testing.T) {
 					t.Fatalf("got %v want %v", ids, tc.want)
 				}
 			}
-			n, err := st.CountInstancesFiltered(ctx, tc.f)
+			n, err := st.CountAgentsFiltered(ctx, tc.f)
 			if err != nil || n != len(tc.want) {
 				t.Fatalf("count=%d err=%v want %d", n, err, len(tc.want))
 			}
 		})
 	}
 
-	page, err := st.ListInstancesFiltered(ctx, model.InstanceListFilter{AllProjects: true, Limit: 1, Offset: 1})
+	page, err := st.ListAgentsFiltered(ctx, model.AgentListFilter{AllProjects: true, Limit: 1, Offset: 1})
 	if err != nil || len(page) != 1 || page[0].ID != "web-2" {
 		t.Fatalf("pagination: err=%v page=%+v", err, page)
 	}
 
-	facets, err := st.InstanceFacets(ctx, true, nil)
+	facets, err := st.AgentFacets(ctx, true, nil)
 	if err != nil {
 		t.Fatalf("facets: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestInstanceFilteringAndBatchLoaders(t *testing.T) {
 		t.Fatalf("host vars grouped: err=%v %+v", err, hostVars)
 	}
 
-	overview, err := st.InstanceOverviewStats(ctx, true, nil, now)
+	overview, err := st.AgentOverviewStats(ctx, true, nil, now)
 	if err != nil {
 		t.Fatalf("overview stats: %v", err)
 	}
@@ -161,9 +161,9 @@ func TestInstanceFilteringAndBatchLoaders(t *testing.T) {
 		t.Fatalf("overview versions: %+v", overview.Versions)
 	}
 
-	byIDs, err := st.InstancesByIDs(ctx, []string{web1.ID, web3.ID})
+	byIDs, err := st.AgentsByIDs(ctx, []string{web1.ID, web3.ID})
 	if err != nil || len(byIDs) != 2 {
-		t.Fatalf("instances by ids: err=%v %+v", err, byIDs)
+		t.Fatalf("agents by ids: err=%v %+v", err, byIDs)
 	}
 	appsByIDs, err := st.ApplicationsByIDs(ctx, []int64{app.ID})
 	if err != nil || len(appsByIDs) != 1 || appsByIDs[0].ID != app.ID {
@@ -177,18 +177,18 @@ func TestInstanceFilteringAndBatchLoaders(t *testing.T) {
 	if err != nil || len(appStats) != 1 {
 		t.Fatalf("application stats: err=%v %+v", err, appStats)
 	}
-	if appStats[0].Instances != 3 || appStats[0].Synced != 1 || appStats[0].Drift != 1 || appStats[0].Unknown != 1 || appStats[0].Error != 0 {
+	if appStats[0].Agents != 3 || appStats[0].Synced != 1 || appStats[0].Drift != 1 || appStats[0].Unknown != 1 || appStats[0].Error != 0 {
 		t.Fatalf("application stats values: %+v", appStats[0])
 	}
 
 	beforeStuck, err := st.ListDriftAssignments(ctx, model.AssignmentFilter{AllProjects: true})
-	if err != nil || len(beforeStuck) != 1 || beforeStuck[0].InstanceID != web1.ID {
+	if err != nil || len(beforeStuck) != 1 || beforeStuck[0].AgentID != web1.ID {
 		t.Fatalf("drift before stuck: err=%v %+v", err, beforeStuck)
 	}
 	if err := st.SetStuck(ctx, web2.ID, app.ID, true); err != nil {
 		t.Fatalf("set stuck: %v", err)
 	}
-	stuck, err := st.ListInstancesFiltered(ctx, model.InstanceListFilter{AllProjects: true, StuckOnly: true})
+	stuck, err := st.ListAgentsFiltered(ctx, model.AgentListFilter{AllProjects: true, StuckOnly: true})
 	if err != nil || len(stuck) != 1 || stuck[0].ID != web2.ID {
 		t.Fatalf("stuck filter: err=%v %+v", err, stuck)
 	}
@@ -209,7 +209,7 @@ func TestInstanceFilteringAndBatchLoaders(t *testing.T) {
 		t.Fatalf("drift multi none: err=%v %d", err, driftNone)
 	}
 	driftStats, err := st.DriftAssignmentStats(ctx, model.AssignmentFilter{AllProjects: true})
-	if err != nil || driftStats.Total != 2 || driftStats.Instances != 2 || driftStats.Apps != 1 {
+	if err != nil || driftStats.Total != 2 || driftStats.Agents != 2 || driftStats.Apps != 1 {
 		t.Fatalf("drift stats: err=%v %+v", err, driftStats)
 	}
 	driftFacets, err := st.DriftAssignmentFacets(ctx, true, nil)

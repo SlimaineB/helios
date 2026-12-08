@@ -92,7 +92,7 @@ Manual checks:
 curl -fsS http://localhost:8081/api/v1/health
 curl -fsS http://localhost:8081/api/v1/auth/realm
 curl -fsS http://localhost:5557/.well-known/openid-configuration | jq .issuer
-curl -fsS -u admin:changeme http://localhost:8081/api/v1/instances | jq '.items[].name'
+curl -fsS -u admin:changeme http://localhost:8081/api/v1/agents | jq '.items[].name'
 ```
 
 Trigger drift on one agent:

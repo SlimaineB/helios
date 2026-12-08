@@ -24,7 +24,7 @@ func TestSyncReconcilesAndPrunesManagedObjects(t *testing.T) {
 	}
 	defer st.Close()
 
-	if _, err := st.CreateInstance(ctx, model.Instance{
+	if _, err := st.CreateAgent(ctx, model.Agent{
 		ID: "ins-1", Name: "host-1", TokenHash: "hash-1", Project: "team",
 	}); err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ metadata:
   name: demo-on-host
 spec:
   application: demo
-  instance: ins-1
+  agent: ins-1
   autoHeal: false
 `)
 	commit(t, repoDir, "initial manifests")
@@ -135,10 +135,8 @@ spec:
 	if err != nil {
 		t.Fatalf("runner application not created: %v", err)
 	}
-	if runnerApp.ExecutionMode != model.ExecRunner || runnerApp.AutoHeal ||
-		runnerApp.InventorySource != model.InventorySourceHub ||
-		len(runnerApp.RunnerTags) != 2 || runnerApp.RunnerTags[0] != "eu" {
-		t.Fatalf("unexpected runner app: %+v", runnerApp)
+	if runnerApp.InventorySource != model.InventorySourceHub {
+		t.Fatalf("unexpected app inventory: %+v", runnerApp)
 	}
 	if !strings.Contains(runnerApp.InventoryData, "web-1") {
 		t.Fatalf("runner inventory = %s", runnerApp.InventoryData)

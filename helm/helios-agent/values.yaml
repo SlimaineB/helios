@@ -25,11 +25,11 @@ imagePullSecrets: []
 #   --set existingConfigSecret=my-agent-config
 config:
   # agentName is a free label; the canonical server-side identity comes from
-  # instanceId when set, otherwise from EC2 metadata / stable local id.
+  # agentId when set, otherwise from EC2 metadata / stable local id.
   agentName: agent
   server: http://helios-server:80
   token: ""
-  instanceId: ""         # empty -> auto-register (metadata or local id)
+  agentId: ""         # empty -> auto-register (metadata or local id)
   stateDir: /var/lib/helios/agent
   pollInterval: 30s
   maxConcurrentApps: 4

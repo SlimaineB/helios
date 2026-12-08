@@ -105,7 +105,7 @@ After `make smoke`, open <http://localhost:8080> and exercise:
 | Check | click **Check** | inline spinner, new `last_check_at`, no page freeze |
 | Variables | Applications → Variables, set `app_env=prod` | next check drifts, apply converges |
 | Revision | set `>=1.0.0 <1.2.0` | demo renders `release=v1.1.0` |
-| Rollback | Instances → run → **Rollback** | pinned commit; **Track branch** unpins |
+| Rollback | Agents → run → **Rollback** | pinned commit; **Track branch** unpins |
 | Sync window | create a deny window now | Sync returns 409, checks continue |
 | RBAC | sign in as `reader@example.com` / `reader123` | mutation buttons hidden/rejected |
 

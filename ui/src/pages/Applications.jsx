@@ -24,12 +24,12 @@ import { useUrlState } from '../hooks/useUrlState.js'
 
 const TOPOLOGY_LIMIT = 300
 
-async function fetchAppInstanceIDs(appId) {
+async function fetchAppAgentIDs(appId) {
   const ids = []
   let offset = 0
   let total = Infinity
   while (ids.length < total) {
-    const d = await api.instances(`?app_id=${appId}&compact=1&limit=1000&offset=${offset}`)
+    const d = await api.agents(`?app_id=${appId}&compact=1&limit=1000&offset=${offset}`)
     const items = Array.isArray(d.items) ? d.items : []
     if (!items.length) break
     for (const inst of items) ids.push(inst.id)
@@ -39,7 +39,7 @@ async function fetchAppInstanceIDs(appId) {
   return ids
 }
 
-const emptyApp = { name: '', branch: 'main', path: 'site.yml', execution_mode: 'agent', runner_tags: [], tags: [], inventory_source: 'repo', inventory_path: '', autoheal: false, sync_interval: 0, ignore_paths: '', project: DEFAULT_PROJECT }
+const emptyApp = { name: '', branch: 'main', path: 'site.yml', tags: [], inventory_source: 'repo', inventory_path: '', autoheal: false, sync_interval: 0, ignore_paths: '', project: DEFAULT_PROJECT }
 const emptyRepo = { name: '', url: '', username: '', password: '', ssh_key: '', insecure_skip_verify: false }
 const shortRepo = (url = '') => url.replace(/^https?:\/\//, '').replace(/^ssh:\/\//, '').replace(/\.git$/, '')
 
@@ -63,7 +63,7 @@ export default function Applications() {
   const [formError, setFormError] = useState('')
   const [confirm, setConfirm] = useState(null)
   const [historyApp, setHistoryApp] = useState(null)
-  const [topologyInstances, setTopologyInstances] = useState([])
+  const [topologyAgents, setTopologyAgents] = useState([])
   const [topologyTotal, setTopologyTotal] = useState(0)
   const [list, setList, resetList] = useUrlState(() => ({
     q: '',
@@ -169,7 +169,7 @@ export default function Applications() {
       return
     }
     setEditing(app)
-    setForm({ name: app.name, branch: app.branch, path: app.path, execution_mode: app.execution_mode || 'agent', runner_tags: app.runner_tags || [], tags: app.tags || [], inventory_source: app.inventory_source || 'repo', inventory_path: app.inventory_path || '', autoheal: app.autoheal, sync_interval: app.sync_interval || 0, ignore_paths: app.ignore_paths || '', project: projectForUi(app.project) })
+    setForm({ name: app.name, branch: app.branch, path: app.path, tags: app.tags || [], inventory_source: app.inventory_source || 'repo', inventory_path: app.inventory_path || '', autoheal: app.autoheal, sync_interval: app.sync_interval || 0, ignore_paths: app.ignore_paths || '', project: projectForUi(app.project) })
     const m = matchRepo(app.repo_url, app.project)
     if (m) {
       setRepoId(String(m.id))
@@ -233,10 +233,6 @@ export default function Applications() {
         throw new Error('sync interval must be 0 (inherit) or at least 10 seconds')
       }
       const app = { ...form, project: projectForApi(form.project), repo_url: repoUrl }
-      if (app.execution_mode === 'runner') {
-        app.autoheal = false
-        app.sync_interval = 0
-      }
       if (editing) await api.updateApplication({ ...app, id: editing.id })
       else await api.createApplication(app)
       toast.success(editing ? 'Application updated' : 'Application created')
@@ -274,20 +270,9 @@ export default function Applications() {
   }
 
   const runApp = async (app, action) => {
-    if (app.execution_mode === 'runner') {
-      const label = action === 'apply' ? 'Apply' : 'Check'
-      try {
-        await api.runApplication(app.id, action)
-        toast.success(`${label} queued on the runner fleet`)
-        setTimeout(refresh, 800)
-      } catch (e) {
-        toast.error(e.message)
-      }
-      return
-    }
     let ids = []
     try {
-      ids = await fetchAppInstanceIDs(app.id)
+      ids = await fetchAppAgentIDs(app.id)
     } catch (e) {
       toast.error(e.message)
       return
@@ -338,7 +323,7 @@ export default function Applications() {
     let drifting = 0
     let unhealthy = 0
     for (const s of appStats.values()) {
-      assigned += s.instances
+      assigned += s.agents
       drifting += s.drift
       unhealthy += s.error + s.stuck
     }
@@ -371,7 +356,7 @@ export default function Applications() {
     if (repoFilter) params.set('repo', repoFilter)
     if (search.trim()) params.set('q', search.trim())
     if (focusAppId) params.set('app_id', String(focusAppId))
-    api.instances(`?${params}`).then((page) => {
+    api.agents(`?${params}`).then((page) => {
       if (cancelled) return
       const appIds = new Set(filteredApps.map((a) => a.id))
       const items = (page.items || [])
@@ -380,7 +365,7 @@ export default function Applications() {
           apps: (inst.apps || []).filter((a) => appIds.has(a.application.id)),
         }))
         .filter((inst) => inst.apps.length > 0)
-      setTopologyInstances(items)
+      setTopologyAgents(items)
       setTopologyTotal(Number(page.total) || 0)
     }).catch((e) => {
       if (!cancelled) toast.error(e.message)
@@ -403,7 +388,7 @@ export default function Applications() {
     <section>
       <h1>Applications</h1>
       <p className="muted page-intro">
-        Each application runs either on assigned agent instances or as jobs on the tagged runner fleet.
+        Each application is assigned to agents: with an inventory it runs over SSH, without one it runs locally.
         Pick an application to inspect and operate it.
       </p>
 
@@ -570,26 +555,6 @@ export default function Applications() {
                 <input {...f('path')} />
               </label>
             </div>
-            <div className="two">
-              <label>
-                Execution
-                <select value={form.execution_mode || 'agent'} onChange={(e) => setForm((p) => ({ ...p, execution_mode: e.target.value }))}>
-                  <option value="agent">Agent (installed on each host)</option>
-                  <option value="runner">Runner (tagged bastion fleet)</option>
-                </select>
-                <span className="sub">Runner mode dispatches jobs; no agent is installed on target hosts.</span>
-              </label>
-              <label>
-                Runner tags
-                <input
-                  disabled={(form.execution_mode || 'agent') !== 'runner'}
-                  value={(form.runner_tags || []).join(', ')}
-                  onChange={(e) => setForm((p) => ({ ...p, runner_tags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean) }))}
-                  placeholder="eu, prod, linux"
-                />
-                <span className="sub">A job runs on a runner that has all these tags. Empty = any runner.</span>
-              </label>
-            </div>
             <label>
               Tags (labels)
               <input
@@ -597,40 +562,32 @@ export default function Applications() {
                 onChange={(e) => setForm((p) => ({ ...p, tags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean) }))}
                 placeholder="prod, web, critical"
               />
-              <span className="sub">Free-form labels for organizing and searching. They do not restrict which runners execute the job.</span>
+              <span className="sub">Free-form labels for organizing and searching.</span>
             </label>
-            {(form.execution_mode || 'agent') === 'runner' && (
-              <>
-                <label>
-                  Inventory source
-                  <select value={form.inventory_source || 'repo'} onChange={(e) => setForm((p) => ({ ...p, inventory_source: e.target.value }))}>
-                    <option value="repo">Repository (static or dynamic)</option>
-                    <option value="hub">Helios (managed here)</option>
-                  </select>
-                  <span className="sub">Repository inventories can be static files/directories, executable dynamic scripts, or Ansible inventory plugin configs.</span>
-                </label>
-                {(form.inventory_source || 'repo') === 'repo' && (
-                  <label>
-                    Inventory path (file, directory, script or plugin config)
-                    <input {...f('inventory_path')} placeholder="inventory/hosts.yml or inventory/aws_ec2.yml" />
-                    <span className="sub">Path inside the repository. Dynamic scripts must be executable; plugins must be installed on the runner.</span>
-                  </label>
-                )}
-              </>
+            <label>
+              Inventory source
+              <select value={form.inventory_source || 'repo'} onChange={(e) => setForm((p) => ({ ...p, inventory_source: e.target.value }))}>
+                <option value="repo">Repository (static or dynamic)</option>
+                <option value="hub">Helios (managed here)</option>
+              </select>
+              <span className="sub">With an inventory the playbook runs over SSH from the agent; without one it runs locally on the agent.</span>
+            </label>
+            {(form.inventory_source || 'repo') === 'repo' && (
+              <label>
+                Inventory path (optional)
+                <input {...f('inventory_path')} placeholder="inventory/hosts.yml or inventory/aws_ec2.yml" />
+                <span className="sub">Leave empty to run locally. Static file, directory, executable dynamic script or plugin config.</span>
+              </label>
             )}
-            {(form.execution_mode || 'agent') === 'agent' && (
-              <>
-                <label className="row" title="Automatically apply when a check detects drift">
-                  <input type="checkbox" checked={form.autoheal} onChange={(e) => setForm((p) => ({ ...p, autoheal: e.target.checked }))} />{' '}
-                  Auto-apply on drift (apply on detection)
-                </label>
-                <label title="How often to check this application for drift">
-                  Check interval (seconds)
-                  <input type="number" min="0" step="10" value={form.sync_interval} onChange={(e) => setForm((p) => ({ ...p, sync_interval: Number(e.target.value) || 0 }))} />
-                  <span className="sub">0 = inherit the agent poll interval (otherwise min 10s)</span>
-                </label>
-              </>
-            )}
+            <label className="row" title="Automatically apply when a check detects drift">
+              <input type="checkbox" checked={form.autoheal} onChange={(e) => setForm((p) => ({ ...p, autoheal: e.target.checked }))} />{' '}
+              Auto-apply on drift (apply on detection)
+            </label>
+            <label title="How often to check this application for drift">
+              Check interval (seconds)
+              <input type="number" min="0" step="10" value={form.sync_interval} onChange={(e) => setForm((p) => ({ ...p, sync_interval: Number(e.target.value) || 0 }))} />
+              <span className="sub">0 = inherit the agent poll interval (otherwise min 10s)</span>
+            </label>
             <label>
               Ignore drift paths / task patterns (one per line)
               <textarea rows={3} spellCheck={false} placeholder="copy /etc/motd&#10;write /etc/foo/*&#10;prod-*" value={form.ignore_paths} onChange={(e) => setForm((p) => ({ ...p, ignore_paths: e.target.value }))} />
@@ -657,13 +614,13 @@ export default function Applications() {
         </div>
       ) : view === 'topology' ? (
         <>
-          {topologyTotal > topologyInstances.length && (
+          {topologyTotal > topologyAgents.length && (
             <p className="muted">
-              Showing the first {topologyInstances.length} of {topologyTotal} matching hosts to keep the topology responsive.
+              Showing the first {topologyAgents.length} of {topologyTotal} matching hosts to keep the topology responsive.
             </p>
           )}
           <TopologyView
-            instances={topologyInstances}
+            agents={topologyAgents}
             emptyMessage="No assignment matches these filters."
           />
         </>
@@ -703,25 +660,24 @@ export default function Applications() {
             <tbody>
               {filteredApps.map((a) => {
                 const st = appStats.get(a.id) || {}
-                const s = { instances: 0, synced: 0, unknown: 0, drift: 0, error: 0, stuck: 0, autoheal: 0, ...st }
-                const isRunner = a.execution_mode === 'runner'
+                const s = { agents: 0, synced: 0, unknown: 0, drift: 0, error: 0, stuck: 0, autoheal: 0, ...st }
+                const ssh = a.inventory_source === 'hub' || !!a.inventory_path
+                const inventory = a.inventory_source === 'hub' ? 'Helios inventory' : (a.inventory_path || '')
                 const unhealthy = s.error + s.stuck
-                const health = isRunner ? 'unknown' : unhealthy > 0 ? 'failed' : s.drift > 0 ? 'drift' : s.instances === 0 || s.synced < s.instances ? 'unknown' : 'ok'
-                const healthLabel = isRunner
-                  ? 'Runner mode'
-                  : unhealthy > 0
+                const health = unhealthy > 0 ? 'failed' : s.drift > 0 ? 'drift' : s.agents === 0 || s.synced < s.agents ? 'unknown' : 'ok'
+                const healthLabel = unhealthy > 0
                     ? `${unhealthy} failed`
                     : s.drift > 0
                       ? `${s.drift} drifted`
-                      : s.instances === 0
+                      : s.agents === 0
                         ? 'Unassigned'
-                        : s.synced === s.instances
+                        : s.synced === s.agents
                           ? 'Synced'
-                          : `${s.synced}/${s.instances} synced`
-                const canRun = can('commands', 'create') && (a.execution_mode === 'runner' || s.instances > 0)
+                          : `${s.synced}/${s.agents} synced`
+                const canRun = can('commands', 'create') && s.agents > 0
                 const readOnly = managedByGitOps(a)
                 const menu = [
-                  { label: 'View nodes', icon: Network, to: `/instances?app=${a.id}` },
+                  { label: 'View nodes', icon: Network, to: `/agents?app=${a.id}` },
                   { label: 'Check all nodes', icon: ClipboardCheck, onClick: () => runApp(a, 'check'), disabled: !canRun },
                   { label: 'Apply to all nodes', icon: Play, onClick: () => runApp(a, 'apply'), disabled: !canRun },
                   { label: 'History', icon: History, onClick: () => setHistoryApp(a) },
@@ -752,29 +708,19 @@ export default function Applications() {
                     <td><span className="project-badge">{projectLabel(a.project)}</span> <GitOpsBadge obj={a} /></td>
                     <td>
                       <div className="cell-title">
-                        {isRunner ? (
-                          <>
-                            <strong className="mono">Fleet</strong>
-                            <span className="cell-sub">{(a.runner_tags || []).join(' · ') || 'any runner'}</span>
-                          </>
-                        ) : (
-                          <>
-                            <strong className="mono">{s.synced}/{s.instances}</strong>
-                            <span className="cell-sub">
-                              {s.instances} node{s.instances === 1 ? '' : 's'}
-                              {s.unknown ? ` · ${s.unknown} unknown` : ''}
-                            </span>
-                          </>
-                        )}
+                        <strong className="mono">{ssh ? 'SSH' : 'Local'}</strong>
+                        <span className="cell-sub">
+                          {ssh ? (inventory || 'inventory') : `${s.synced}/${s.agents} · ${s.agents} node${s.agents === 1 ? '' : 's'}`}
+                        </span>
                       </div>
                     </td>
                     <td><HealthBadge state={health} label={healthLabel} size={13} small /></td>
                     <td>
                       <AutoHealChip
-                        enabled={!isRunner && !!a.autoheal}
+                        enabled={!!a.autoheal}
                         scope="app"
-                        label={isRunner ? 'n/a · runner mode' : a.autoheal ? `on · ${s.autoheal}/${s.instances} hosts` : 'off'}
-                        reason={isRunner ? 'Runner jobs run on demand; auto-heal is not part of runner mode v1' : a.autoheal ? 'Drift is applied automatically on hosts where auto-heal is enabled' : 'Drift is detected but never applied automatically'}
+                        label={a.autoheal ? `on · ${s.autoheal}/${s.agents} hosts` : 'off'}
+                        reason={a.autoheal ? 'Drift is applied automatically on hosts where auto-heal is enabled' : 'Drift is detected but never applied automatically'}
                       />
                     </td>
                     <td>
@@ -813,7 +759,7 @@ export default function Applications() {
       {varsApp && (
         <VariableEditor
           title={`Variables · ${varsApp.name}`}
-          subtitle="Application defaults, shared by every assigned host (≈ group_vars). Per-host overrides live on the instance."
+          subtitle="Application defaults, shared by every assigned host (≈ group_vars). Per-host overrides live on the agent."
           load={() => api.appVariables(varsApp.id)}
           save={(items) => api.saveAppVariables(varsApp.id, items)}
           onClose={() => setVarsApp(null)}

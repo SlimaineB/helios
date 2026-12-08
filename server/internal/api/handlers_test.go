@@ -128,7 +128,7 @@ func TestUpdateRepositoryPreservesUsernameAndCreatedAt(t *testing.T) {
 func TestStatusRejectsInvalidStatus(t *testing.T) {
 	s, _ := newTestServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/status", strings.NewReader(`{"app_id":1,"mode":"check","status":"bogus"}`))
-	req = req.WithContext(context.WithValue(req.Context(), ctxInstance, model.Instance{ID: "ins-test"}))
+	req = req.WithContext(context.WithValue(req.Context(), ctxAgent, model.Agent{ID: "ins-test"}))
 	rec := httptest.NewRecorder()
 	s.handleStatus(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -221,7 +221,7 @@ func TestSyncWindowFreezesApplyButNotCheck(t *testing.T) {
 	app, _ := st.CreateApplication(ctx, model.Application{
 		Name: "demo", RepoURL: "http://repo/demo.git", Branch: "main", Path: "site.yml", Vars: "{}", AutoHeal: true,
 	})
-	if _, err := st.CreateInstance(ctx, model.Instance{ID: "ins-1", Name: "one", TokenHash: "h"}); err != nil {
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "ins-1", Name: "one", TokenHash: "h"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Assign(ctx, "ins-1", app.ID); err != nil {
@@ -233,20 +233,20 @@ func TestSyncWindowFreezesApplyButNotCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/instances/ins-1/apply", strings.NewReader(`{"app_id":1}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agents/ins-1/apply", strings.NewReader(`{"app_id":1}`))
 	req.SetPathValue("id", "ins-1")
 	req.SetPathValue("action", "apply")
 	rec := httptest.NewRecorder()
-	s.handleCreateInstanceCommand(rec, req)
+	s.handleCreateAgentCommand(rec, req)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("apply status = %d body %s, want 409", rec.Code, rec.Body.String())
 	}
 
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/instances/ins-1/check", strings.NewReader(`{"app_id":1}`))
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agents/ins-1/check", strings.NewReader(`{"app_id":1}`))
 	req.SetPathValue("id", "ins-1")
 	req.SetPathValue("action", "check")
 	rec = httptest.NewRecorder()
-	s.handleCreateInstanceCommand(rec, req)
+	s.handleCreateAgentCommand(rec, req)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("check status = %d body %s, want 201", rec.Code, rec.Body.String())
 	}
@@ -275,20 +275,20 @@ func TestProjectsScopeRepositoriesAndAssignments(t *testing.T) {
 		t.Fatalf("allowed repo status = %d body %s, want 201", rec.Code, rec.Body.String())
 	}
 
-	if _, err := st.CreateInstance(ctx, model.Instance{ID: "ins-global", Name: "g", TokenHash: "h1"}); err != nil {
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "ins-global", Name: "g", TokenHash: "h1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateInstance(ctx, model.Instance{ID: "ins-fin", Name: "f", TokenHash: "h2", Project: "finance"}); err != nil {
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "ins-fin", Name: "f", TokenHash: "h2", Project: "finance"}); err != nil {
 		t.Fatal(err)
 	}
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/instances/ins-global/assign", strings.NewReader(`{"app_id":1}`))
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agents/ins-global/assign", strings.NewReader(`{"app_id":1}`))
 	req.SetPathValue("id", "ins-global")
 	rec = httptest.NewRecorder()
 	s.handleAssign(rec, req)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("cross-project assign status = %d body %s, want 409", rec.Code, rec.Body.String())
 	}
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/instances/ins-fin/assign", strings.NewReader(`{"app_id":1}`))
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agents/ins-fin/assign", strings.NewReader(`{"app_id":1}`))
 	req.SetPathValue("id", "ins-fin")
 	rec = httptest.NewRecorder()
 	s.handleAssign(rec, req)
@@ -301,13 +301,13 @@ func TestRollbackPinsRevisionAndQueuesApply(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()
 	app, _ := st.CreateApplication(ctx, model.Application{Name: "demo", RepoURL: "http://repo/demo.git", Branch: "main", Path: "site.yml", Vars: "{}"})
-	if _, err := st.CreateInstance(ctx, model.Instance{ID: "ins-1", Name: "one", TokenHash: "h"}); err != nil {
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "ins-1", Name: "one", TokenHash: "h"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Assign(ctx, "ins-1", app.ID); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/instances/ins-1/assign/1/revision", strings.NewReader(`{"revision":"deadbeef"}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/agents/ins-1/assign/1/revision", strings.NewReader(`{"revision":"deadbeef"}`))
 	req.SetPathValue("id", "ins-1")
 	req.SetPathValue("appId", "1")
 	rec := httptest.NewRecorder()
@@ -339,10 +339,10 @@ func TestDeleteProjectBlockedWhenInUse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create app: %v", err)
 	}
-	if _, err := st.CreateInstance(ctx, model.Instance{
+	if _, err := st.CreateAgent(ctx, model.Agent{
 		ID: "ins-fin", Name: "fin", TokenHash: "h-fin", Project: "finance",
 	}); err != nil {
-		t.Fatalf("create instance: %v", err)
+		t.Fatalf("create agent: %v", err)
 	}
 
 	deleteProject := func() *httptest.ResponseRecorder {
@@ -354,7 +354,7 @@ func TestDeleteProjectBlockedWhenInUse(t *testing.T) {
 	}
 
 	if rec := deleteProject(); rec.Code != http.StatusConflict {
-		t.Fatalf("delete project with app/instance: status %d body %s, want 409", rec.Code, rec.Body.String())
+		t.Fatalf("delete project with app/agent: status %d body %s, want 409", rec.Code, rec.Body.String())
 	}
 	if _, err := st.GetProjectByID(ctx, project.ID); err != nil {
 		t.Fatalf("project was deleted while in use: %v", err)
@@ -364,11 +364,11 @@ func TestDeleteProjectBlockedWhenInUse(t *testing.T) {
 		t.Fatalf("delete app: %v", err)
 	}
 	if rec := deleteProject(); rec.Code != http.StatusConflict {
-		t.Fatalf("delete project with instance: status %d body %s, want 409", rec.Code, rec.Body.String())
+		t.Fatalf("delete project with agent: status %d body %s, want 409", rec.Code, rec.Body.String())
 	}
 
-	if err := st.DeleteInstance(ctx, "ins-fin"); err != nil {
-		t.Fatalf("delete instance: %v", err)
+	if err := st.DeleteAgent(ctx, "ins-fin"); err != nil {
+		t.Fatalf("delete agent: %v", err)
 	}
 	if rec := deleteProject(); rec.Code != http.StatusOK {
 		t.Fatalf("delete unused project: status %d body %s, want 200", rec.Code, rec.Body.String())

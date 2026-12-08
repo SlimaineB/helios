@@ -174,7 +174,7 @@ metadata:
   name: web-on-prod-1
 spec:
   application: web
-  instance: ins-...
+  agent: ins-...
   autoHeal: true`}</pre>
       </details>
 
@@ -196,7 +196,7 @@ spec:
               <div className="card-head">
                 <div className="repo-main">
                   <div className="app-name">{repo.name}</div>
-                  <div className="instance-meta">
+                  <div className="agent-meta">
                     <span className="mono">{repo.url}</span>
                     <span>{repo.branch || 'main'}{repo.path ? ` / ${repo.path}` : ''}</span>
                   </div>
@@ -213,7 +213,7 @@ spec:
                 </div>
               </div>
               <div className="card-body">
-                <div className="instance-meta">
+                <div className="agent-meta">
                   <span>Every {repo.poll_interval || 300}s</span>
                   <span>Prune: {repo.prune ? 'on' : 'off'}</span>
                   <span>Last sync: {when(repo.last_synced)}</span>

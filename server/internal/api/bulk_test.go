@@ -15,8 +15,8 @@ import (
 func TestBulkCommandsQueuesEveryAssignment(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()
-	if _, err := st.CreateInstance(ctx, model.Instance{ID: "i1", Name: "host1", TokenHash: "h1"}); err != nil {
-		t.Fatalf("create instance: %v", err)
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "i1", Name: "host1", TokenHash: "h1"}); err != nil {
+		t.Fatalf("create agent: %v", err)
 	}
 	app, err := st.CreateApplication(ctx, model.Application{
 		Name: "demo", RepoURL: "http://repo/demo.git", Branch: "main", Path: "site.yml", Vars: "{}",
@@ -28,7 +28,7 @@ func TestBulkCommandsQueuesEveryAssignment(t *testing.T) {
 		t.Fatalf("assign: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/bulk/commands", strings.NewReader(`{"action":"check","instance_ids":["i1","missing"]}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/bulk/commands", strings.NewReader(`{"action":"check","agent_ids":["i1","missing"]}`))
 	rec := httptest.NewRecorder()
 	s.handleBulkCommands(rec, req)
 	if rec.Code != http.StatusOK {
@@ -53,8 +53,8 @@ func TestBulkCommandsQueuesEveryAssignment(t *testing.T) {
 func TestBulkCommandsScopesToApp(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()
-	if _, err := st.CreateInstance(ctx, model.Instance{ID: "i1", Name: "host1", TokenHash: "h1"}); err != nil {
-		t.Fatalf("create instance: %v", err)
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "i1", Name: "host1", TokenHash: "h1"}); err != nil {
+		t.Fatalf("create agent: %v", err)
 	}
 	first, err := st.CreateApplication(ctx, model.Application{
 		Name: "first", RepoURL: "http://repo/first.git", Branch: "main", Path: "site.yml", Vars: "{}",
@@ -75,7 +75,7 @@ func TestBulkCommandsScopesToApp(t *testing.T) {
 		t.Fatalf("assign second: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/bulk/commands", strings.NewReader(`{"action":"check","instance_ids":["i1"],"app_id":`+strconv.FormatInt(first.ID, 10)+`}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/bulk/commands", strings.NewReader(`{"action":"check","agent_ids":["i1"],"app_id":`+strconv.FormatInt(first.ID, 10)+`}`))
 	rec := httptest.NewRecorder()
 	s.handleBulkCommands(rec, req)
 	if rec.Code != http.StatusOK {

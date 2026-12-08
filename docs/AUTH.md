@@ -86,7 +86,7 @@ scope. Rules are a union (no deny lists). Unauthenticated requests return
 ## Tenant scoping
 
 A project is a tenant. List endpoints filter on the project objects a caller
-may read: applications, instances, runs, drift/overview, projects and
+may read: applications, agents, runs, drift/overview, projects and
 repositories. Each repository row belongs to exactly one project and stores
 that tenant's credentials; the same URL may be registered independently in
 multiple projects. Applications automatically resolve credentials from the
@@ -105,15 +105,15 @@ Example tenant roles and bindings are in `deploy/k3s/rbac.yaml`.
 
 | Permission | Unlocks |
 |------------|---------|
-| `instances.get` | Instance list and detail |
-| `instances.create` | Register an instance |
-| `instances.update` | Assign/unassign and toggle auto-sync |
+| `agents.get` | Agent list and detail |
+| `agents.create` | Register an agent |
+| `agents.update` | Assign/unassign and toggle auto-sync |
 | `commands.create` | Sync and Check buttons |
 | `runs.get` | Run logs and diffs |
 | `applications.*` | Application management |
 | `repositories.*` | Repository registry |
 | `projects.*` | Projects and project-scoped access |
-| `regions.*` | Region catalog offered in instance forms |
+| `regions.*` | Region catalog offered in agent forms |
 | `configrepos.*` | Optional GitOps config repositories, including `sync` |
 | `windows.*` | Sync windows |
 | `audit.get` | Audit log |

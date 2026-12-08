@@ -29,14 +29,14 @@ func inc(name, labels string) {
 }
 
 // Checkin counts successful agent checkins.
-func Checkin(instance string) {
-	inc("helios_agent_checkins_total", `instance="`+esc(instance)+`"`)
+func Checkin(agent string) {
+	inc("helios_agent_checkins_total", `agent="`+esc(agent)+`"`)
 }
 
 // Run counts reported runs.
-func Run(instance string, appID int64, mode, status string) {
-	inc("helios_runs_total", fmt.Sprintf(`instance="%s",app="%d",mode="%s",status="%s"`,
-		esc(instance), appID, esc(mode), esc(status)))
+func Run(agent string, appID int64, mode, status string) {
+	inc("helios_runs_total", fmt.Sprintf(`agent="%s",app="%d",mode="%s",status="%s"`,
+		esc(agent), appID, esc(mode), esc(status)))
 }
 
 // Command counts command results.

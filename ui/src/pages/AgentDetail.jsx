@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, ClipboardCheck, Clock, Filter, MapPin, Pencil, Play, Server, Trash2 } from 'lucide-react'
-import { api, instanceOnline, projectLabel, stateLabel } from '../api/client.js'
+import { api, agentOnline, projectLabel, stateLabel } from '../api/client.js'
 import Badge from '../components/Badge.jsx'
 import GitOpsBadge, { managedByGitOps, managedTitle } from '../components/GitOpsBadge.jsx'
 import AutoHealChip, { appAutoHealMeta, hostAutoHealOn } from '../components/AutoHealChip.jsx'
@@ -25,7 +25,7 @@ import { useUrlState } from '../hooks/useUrlState.js'
 
 const PAGE_SIZE = 25
 
-export default function InstanceDetail() {
+export default function AgentDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { can } = useAuth()
@@ -64,7 +64,7 @@ export default function InstanceDetail() {
   const refresh = useCallback(async () => {
     if (!loadedRef.current) setLoading(true)
     try {
-      setInst(await api.instance(id))
+      setInst(await api.agent(id))
       const d = await api.runs(id, `?limit=${runsLimit}&offset=${runsOff}${appFilter ? `&app_id=${appFilter}` : ''}`)
       setRuns(d.items)
       setRunsTotal(d.total)
@@ -88,7 +88,7 @@ export default function InstanceDetail() {
     api.regions().then(setRegions).catch(() => setRegions([]))
   }, [id])
 
-  const online = instanceOnline(inst)
+  const online = agentOnline(inst)
 
   const toggleAutoHeal = async (app) => {
     try {
@@ -102,7 +102,7 @@ export default function InstanceDetail() {
 
   const toggleHostAutoHeal = async (enabled) => {
     try {
-      await api.setInstanceAutoHeal(id, enabled)
+      await api.setAgentAutoHeal(id, enabled)
       toast.success(enabled ? 'Host auto-apply enabled' : 'Host auto-apply disabled')
       refresh()
     } catch (e) {
@@ -154,8 +154,8 @@ export default function InstanceDetail() {
     if (!name) return
     setRenaming(true)
     try {
-      await api.updateInstance(inst.id, name, inst.project, regionValue.trim(), parseTags(tagsValue))
-      toast.success('Instance updated')
+      await api.updateAgent(inst.id, name, inst.project, regionValue.trim(), parseTags(tagsValue))
+      toast.success('Agent updated')
       setRenameOpen(false)
       refresh()
     } catch (err) {
@@ -165,15 +165,15 @@ export default function InstanceDetail() {
     }
   }
   const askDelete = () => setConfirm({
-    title: 'Delete instance',
+    title: 'Delete agent',
     message: `Delete "${inst.name}"? Its applications are unassigned and its run history is removed. The agent will stop working until it is registered again.`,
     variant: 'danger',
     onConfirm: async () => {
       setConfirm(null)
       try {
-        await api.deleteInstance(inst.id)
-        toast.success('Instance deleted')
-        navigate('/instances')
+        await api.deleteAgent(inst.id)
+        toast.success('Agent deleted')
+        navigate('/agents')
       } catch (err) {
         toast.error(err.message)
       }
@@ -182,7 +182,7 @@ export default function InstanceDetail() {
 
   const confirmUnassign = (app) => setConfirm({
     title: 'Unassign application',
-    message: `Unassign "${app.application.name}" from "${inst.name}"? The application stays on other instances.`,
+    message: `Unassign "${app.application.name}" from "${inst.name}"? The application stays on other agents.`,
     onConfirm: () => unassign(app),
     variant: 'danger'
   })
@@ -208,9 +208,9 @@ export default function InstanceDetail() {
   if (!inst) {
     return (
       <section>
-        <Link to="/instances" className="back-link"><ArrowLeft size={14} /> Back to instances</Link>
-        <h1>Instance Detail</h1>
-        {loading ? <SkeletonCard /> : <div className="empty"><p className="muted">Instance not found.</p></div>}
+        <Link to="/agents" className="back-link"><ArrowLeft size={14} /> Back to agents</Link>
+        <h1>Agent Detail</h1>
+        {loading ? <SkeletonCard /> : <div className="empty"><p className="muted">Agent not found.</p></div>}
       </section>
     )
   }
@@ -218,7 +218,7 @@ export default function InstanceDetail() {
   if (loading) {
     return (
       <section>
-        <Link to="/instances" className="back-link"><ArrowLeft size={14} /> Back to instances</Link>
+        <Link to="/agents" className="back-link"><ArrowLeft size={14} /> Back to agents</Link>
         <h1>{inst.name} <Badge state={inst.state} label={stateLabel(inst.state)} /></h1>
         <div className="meta"><SkeletonTable rows={5} columns={1} /></div>
         <h2>Applications</h2>
@@ -242,7 +242,7 @@ export default function InstanceDetail() {
 
   return (
     <section>
-      <Link to="/instances" className="back-link"><ArrowLeft size={14} /> Back to instances</Link>
+      <Link to="/agents" className="back-link"><ArrowLeft size={14} /> Back to agents</Link>
 
       <div className="detail-page-head">
         <div className="detail-page-title">
@@ -273,12 +273,12 @@ export default function InstanceDetail() {
               </button>
             </>
           )}
-          {can('instances', 'update') && (
+          {can('agents', 'update') && (
             <button type="button" className="btn ghost" onClick={openRename}>
               <Pencil size={15} /> Edit
             </button>
           )}
-          {can('instances', 'delete') && (
+          {can('agents', 'delete') && (
             <button type="button" className="btn danger" onClick={askDelete}>
               <Trash2 size={15} /> Delete
             </button>
@@ -302,7 +302,7 @@ export default function InstanceDetail() {
           <input
             type="checkbox"
             checked={hostAutoHealOn(inst)}
-            disabled={!can('instances', 'update')}
+            disabled={!can('agents', 'update')}
             onChange={() => toggleHostAutoHeal(!hostAutoHealOn(inst))}
           />
           <span className="slider" />
@@ -328,7 +328,7 @@ export default function InstanceDetail() {
         </div>
       </details>
 
-      <div className="seg detail-tabs" role="tablist" aria-label="Instance detail sections" ref={tabsRef}>
+      <div className="seg detail-tabs" role="tablist" aria-label="Agent detail sections" ref={tabsRef}>
         <button
           type="button"
           role="tab"
@@ -368,17 +368,17 @@ export default function InstanceDetail() {
             <StatusIcon state={a.latest_check?.status || 'unknown'} size={16} />
             <Badge state={a.latest_check?.status || 'unknown'} label={a.latest_check?.status || 'no check yet'} small />
             {a.stuck ? (
-              <button className="small warn" title="Resume auto-apply once the playbook is fixed" disabled={readOnly || !can('instances', 'update')} onClick={() => rearm(a)}>Resume auto-apply</button>
+              <button className="small warn" title="Resume auto-apply once the playbook is fixed" disabled={readOnly || !can('agents', 'update')} onClick={() => rearm(a)}>Resume auto-apply</button>
             ) : (
               <label className="switch" title={readOnly ? managedTitle(a) : ah.locked ? ah.reason : 'Auto-apply on drift for this application on this host'}>
-                <input type="checkbox" checked={a.autoheal} disabled={readOnly || !can('instances', 'update') || ah.locked} onChange={() => toggleAutoHeal(a)} /><span className="slider" />
+                <input type="checkbox" checked={a.autoheal} disabled={readOnly || !can('agents', 'update') || ah.locked} onChange={() => toggleAutoHeal(a)} /><span className="slider" />
               </label>
             )}
             <span className="sub">{ah.label}</span>
             {a.target_revision && (
               <>
                 <Badge state="pinned" label={`pinned @${a.target_revision.slice(0, 9)}`} small />
-                <button className="small" disabled={readOnly || !can('instances', 'update')} title={readOnly ? managedTitle(a) : 'resume tracking the application branch'} onClick={() => trackBranch(a)}>Track branch</button>
+                <button className="small" disabled={readOnly || !can('agents', 'update')} title={readOnly ? managedTitle(a) : 'resume tracking the application branch'} onClick={() => trackBranch(a)}>Track branch</button>
               </>
             )}
             <span className="mono muted"><CopyButton value={a.application.repo_url} label="" size="small" title="Copy repo URL" />{a.application.repo_url}</span>
@@ -389,8 +389,8 @@ export default function InstanceDetail() {
               <QuickMenu
                 label={`More actions for ${a.application.name}`}
                 items={[
-                  { label: 'Host variables', onClick: () => setVarsApp(a.application), disabled: readOnly || !can('instances', 'update'), title: managedTitle(a) },
-                  { label: 'Unassign application', onClick: () => confirmUnassign(a), disabled: readOnly || !can('instances', 'update'), danger: true, title: managedTitle(a) },
+                  { label: 'Host variables', onClick: () => setVarsApp(a.application), disabled: readOnly || !can('agents', 'update'), title: managedTitle(a) },
+                  { label: 'Unassign application', onClick: () => confirmUnassign(a), disabled: readOnly || !can('agents', 'update'), danger: true, title: managedTitle(a) },
                 ]}
               />
             </span>
@@ -490,7 +490,7 @@ export default function InstanceDetail() {
                             ? {
                                 label: 'Rollback to this commit',
                                 onClick: () => confirmRollback(r),
-                                disabled: managedByAppId.has(r.app_id) || !can('instances', 'update'),
+                                disabled: managedByAppId.has(r.app_id) || !can('agents', 'update'),
                                 danger: true,
                                 title: managedByAppId.has(r.app_id) ? `Managed by GitOps config repo "${managedByAppId.get(r.app_id)}". Edit the manifest in Git.` : '',
                               }
@@ -519,9 +519,9 @@ export default function InstanceDetail() {
       {diffRun && <DiffModal runId={diffRun} onClose={() => setDiffRun(null)} />}
       {varsApp && <VariableEditor title={`Host variables · ${inst.name}`} subtitle={`Overrides for ${varsApp.name} on this host only (≈ host_vars); win over the app defaults.`} load={() => api.assignmentVariables(id, varsApp.id)} save={(items) => api.saveAssignmentVariables(id, varsApp.id, items)} onClose={() => setVarsApp(null)} />}
       {renameOpen && (
-        <Modal title="Edit instance" onClose={() => setRenameOpen(false)}>
+        <Modal title="Edit agent" onClose={() => setRenameOpen(false)}>
           <form className="form-card" onSubmit={saveRename}>
-            <label>Instance name
+            <label>Agent name
               <input autoFocus value={renameValue} onChange={(e) => setRenameValue(e.target.value)} />
             </label>
             <div className="form-field">

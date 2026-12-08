@@ -1,6 +1,6 @@
 // Package inventory parses the static Ansible inventories stored in an
 // application repository. It supports INI files, YAML files and directories
-// containing either, which covers the formats the runner can execute against.
+// containing either, which covers the formats the agent can execute against.
 package inventory
 
 import (
@@ -32,7 +32,7 @@ type Result struct {
 	Groups   []Group  `json:"groups"`
 	Warnings []string `json:"warnings"`
 	// Dynamic is set when the source contains Ansible dynamic inventory scripts
-	// or plugin configuration files. Their hosts are resolved by the runner at
+	// or plugin configuration files. Their hosts are resolved by the agent at
 	// run time, so they cannot be previewed by the hub.
 	Dynamic      bool     `json:"dynamic,omitempty"`
 	DynamicFiles []string `json:"dynamic_files,omitempty"`
@@ -344,7 +344,7 @@ func Normalize(r Result) Result {
 	return out
 }
 
-// Validate rejects inventories the runner cannot render unambiguously.
+// Validate rejects inventories the agent cannot render unambiguously.
 func Validate(r Result) error {
 	groups := map[string]bool{}
 	for _, g := range r.Groups {

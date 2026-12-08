@@ -11,8 +11,8 @@ func managedOwnerKey(kind, name string) string { return kind + "/" + name }
 
 func repoManagedKey(project, url string) string { return project + "::" + url }
 
-func assignmentManagedKey(instanceID, appName string) string {
-	return instanceID + "::" + appName
+func assignmentManagedKey(agentID, appName string) string {
+	return agentID + "::" + appName
 }
 
 func (s *Server) managedOwners(ctx context.Context) (map[string]model.ManagedOwner, error) {
@@ -109,23 +109,23 @@ func (s *Server) annotateRepository(ctx context.Context, repo *model.Repository)
 	return nil
 }
 
-func (s *Server) annotateAppStatuses(ctx context.Context, instanceID string, statuses []AppStatus) error {
-	return s.annotateAppStatusMap(ctx, map[string][]AppStatus{instanceID: statuses})
+func (s *Server) annotateAppStatuses(ctx context.Context, agentID string, statuses []AppStatus) error {
+	return s.annotateAppStatusMap(ctx, map[string][]AppStatus{agentID: statuses})
 }
 
-func (s *Server) annotateAppStatusMap(ctx context.Context, byInstance map[string][]AppStatus) error {
-	if len(byInstance) == 0 {
+func (s *Server) annotateAppStatusMap(ctx context.Context, byAgent map[string][]AppStatus) error {
+	if len(byAgent) == 0 {
 		return nil
 	}
 	owners, err := s.managedOwners(ctx)
 	if err != nil {
 		return err
 	}
-	for instanceID, statuses := range byInstance {
+	for agentID, statuses := range byAgent {
 		for i := range statuses {
 			app := &statuses[i].Application
 			applyManaged(&app.ManagedBy, &app.ManagedByRepoID, owners, gitops.KindApplication, app.Name)
-			applyManaged(&statuses[i].ManagedBy, &statuses[i].ManagedByRepoID, owners, gitops.KindAssignment, assignmentManagedKey(instanceID, app.Name))
+			applyManaged(&statuses[i].ManagedBy, &statuses[i].ManagedByRepoID, owners, gitops.KindAssignment, assignmentManagedKey(agentID, app.Name))
 		}
 	}
 	return nil

@@ -35,8 +35,8 @@ app_id=$(printf '%s' "$apps" | jq -r --arg n "$APP" 'first(.[] | select(.name==$
 [ -n "$app_id" ] || fail "application '$APP' not found; wait for bootstrap or set HELIOS_SMOKE_APP"
 say "application $APP id=$app_id"
 
-instances=$(api '/api/v1/instances?limit=500')
-agents=$(printf '%s' "$instances" | jq -r --argjson app "$app_id" \
+agents=$(api '/api/v1/agents?limit=500')
+agents=$(printf '%s' "$agents" | jq -r --argjson app "$app_id" \
     '.items[] | select(.name | startswith("agent-")) | select(any(.apps[]?; .application.id == $app)) | "\(.id) \(.name)"')
 [ -n "$agents" ] || fail "no agent has '$APP' assigned; check: docker compose logs bootstrap"
 
@@ -45,16 +45,16 @@ while IFS= read -r pair; do
     [ -n "$pair" ] || continue
     iid=${pair%% *}
     name=${pair#* }
-    before=$(api "/api/v1/instances/$iid" | jq -r --argjson app "$app_id" \
+    before=$(api "/api/v1/agents/$iid" | jq -r --argjson app "$app_id" \
         'first(.apps[]? | select(.application.id == $app) | .last_check_at) // ""')
-    post "/api/v1/instances/$iid/check" "{\"app_id\":$app_id}" >/dev/null
+    post "/api/v1/agents/$iid/check" "{\"app_id\":$app_id}" >/dev/null
     t=0
     fresh=0
     while [ "$t" -lt "$TIMEOUT" ]; do
-        now=$(api "/api/v1/instances/$iid" | jq -r --argjson app "$app_id" \
+        now=$(api "/api/v1/agents/$iid" | jq -r --argjson app "$app_id" \
             'first(.apps[]? | select(.application.id == $app) | .last_check_at) // ""')
         if [ -n "$now" ] && [ "$now" != "$before" ]; then
-            status=$(api "/api/v1/instances/$iid" | jq -r --argjson app "$app_id" \
+            status=$(api "/api/v1/agents/$iid" | jq -r --argjson app "$app_id" \
                 'first(.apps[]? | select(.application.id == $app) | .latest_check.status) // "unknown"')
             say "agent $name: check ok ($status)"
             fresh=1

@@ -51,7 +51,7 @@ metadata:
   name: demo-on-host
 spec:
   application: demo
-  instance: ins-1
+  agent: ins-1
   autoHeal: false
 `)
 	docs, err := DecodeDocuments(raw)
@@ -85,9 +85,8 @@ spec:
 	if app.Vars != `{"env":"prod","replicas":2}` {
 		t.Fatalf("vars = %s", app.Vars)
 	}
-	if app.ExecutionMode != "runner" || app.InventorySource != "hub" ||
-		len(app.RunnerTags) != 2 || app.RunnerTags[0] != "eu" || app.RunnerTags[1] != "web" {
-		t.Fatalf("unexpected runner app spec: %+v", app)
+	if app.InventorySource != "hub" {
+		t.Fatalf("unexpected app inventory spec: %+v", app)
 	}
 	if !strings.Contains(app.InventoryData, "web-1") {
 		t.Fatalf("inventory data = %s", app.InventoryData)
@@ -97,7 +96,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if assignment.Application != "demo" || assignment.Instance != "ins-1" || assignment.AutoHeal == nil || *assignment.AutoHeal {
+	if assignment.Application != "demo" || assignment.Agent != "ins-1" || assignment.AutoHeal == nil || *assignment.AutoHeal {
 		t.Fatalf("unexpected assignment spec: %+v", assignment)
 	}
 }

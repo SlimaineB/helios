@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronDown, ChevronRight, ChevronUp, Network, Server } from 'lucide-react'
-import { projectLabel, stateLabel, instanceOnline } from '../api/client.js'
+import { projectLabel, stateLabel, agentOnline } from '../api/client.js'
 
 const MAX_HOSTS = 6
 
@@ -38,7 +38,7 @@ const APP_STATE_LABEL = {
   unknown: 'No check',
 }
 
-const isOnline = (inst) => instanceOnline(inst)
+const isOnline = (inst) => agentOnline(inst)
 
 const agentState = (inst) => {
   if (!isOnline(inst)) return 'offline'
@@ -81,10 +81,10 @@ const edgePath = (edge) => {
   return `M ${edge.x1} ${edge.y1} C ${edge.x1 + bend} ${edge.y1}, ${edge.x2 - bend} ${edge.y2}, ${edge.x2} ${edge.y2}`
 }
 
-function buildGroups(instances) {
+function buildGroups(agents) {
   const byApp = new Map()
   const unassigned = []
-  for (const inst of instances) {
+  for (const inst of agents) {
     const assignments = inst.apps || []
     if (!assignments.length) unassigned.push({ inst, assignment: null })
     for (const assignment of assignments) {
@@ -106,7 +106,7 @@ function buildGroups(instances) {
   return groups
 }
 
-export default function TopologyView({ instances, emptyMessage = 'No instances to display.' }) {
+export default function TopologyView({ agents, emptyMessage = 'No agents to display.' }) {
   const navigate = useNavigate()
   const [expanded, setExpanded] = useState(() => new Set())
   const [focus, setFocus] = useState(null)
@@ -116,19 +116,19 @@ export default function TopologyView({ instances, emptyMessage = 'No instances t
   const canvasW = hostX + L.hostW + L.pad
 
   const stats = useMemo(() => {
-    const assignments = instances.flatMap((inst) => inst.apps || [])
-    const online = instances.filter(isOnline).length
+    const assignments = agents.flatMap((inst) => inst.apps || [])
+    const online = agents.filter(isOnline).length
     return {
-      instances: instances.length,
+      agents: agents.length,
       online,
-      offline: instances.length - online,
+      offline: agents.length - online,
       links: assignments.length,
       unique: new Set(assignments.map((app) => app.application.id)).size,
     }
-  }, [instances])
+  }, [agents])
 
   const layout = useMemo(() => {
-    const sourceGroups = buildGroups(instances)
+    const sourceGroups = buildGroups(agents)
     const rows = sourceGroups.map((group) => {
       const allHosts = group.hosts
       const isExpanded = expanded.has(group.key)
@@ -185,7 +185,7 @@ export default function TopologyView({ instances, emptyMessage = 'No instances t
         key: `source-${group.key}`,
         kind: 'source',
         appId: group.app?.id || null,
-        instanceIds: group.allHosts.map((host) => host.inst.id),
+        agentIds: group.allHosts.map((host) => host.inst.id),
         x1: L.pad + L.hubW,
         y1: hubCenter,
         x2: appX,
@@ -197,7 +197,7 @@ export default function TopologyView({ instances, emptyMessage = 'No instances t
           key: `host-${group.key}-${host.inst.id}`,
           kind: 'app-host',
           appId: group.app?.id || null,
-          instanceId: host.inst.id,
+          agentId: host.inst.id,
           x1: appX + L.appW,
           y1: group.appCenter,
           x2: hostX,
@@ -208,24 +208,24 @@ export default function TopologyView({ instances, emptyMessage = 'No instances t
     }
 
     return { groups, height, hubTop, hubCenter, edges, appX, hostX, canvasW }
-  }, [instances, expanded, appX, hostX, canvasW])
+  }, [agents, expanded, appX, hostX, canvasW])
 
   const edgeActive = (edge) => {
     if (!focus) return true
     if (focus.kind === 'app') return edge.appId === focus.appId
     if (focus.kind === 'host') {
-      if (edge.instanceId === focus.instanceId) return true
-      return edge.kind === 'source' && (edge.instanceIds || []).includes(focus.instanceId)
+      if (edge.agentId === focus.agentId) return true
+      return edge.kind === 'source' && (edge.agentIds || []).includes(focus.agentId)
     }
     return true
   }
 
   const groupActive = (group) => !focus
     || (focus.kind === 'app' && group.app?.id === focus.appId)
-    || (focus.kind === 'host' && group.allHosts.some((host) => host.inst.id === focus.instanceId))
+    || (focus.kind === 'host' && group.allHosts.some((host) => host.inst.id === focus.agentId))
 
-  const hostActive = (group, instanceId) => !focus
-    || (focus.kind === 'host' && focus.instanceId === instanceId)
+  const hostActive = (group, agentId) => !focus
+    || (focus.kind === 'host' && focus.agentId === agentId)
     || (focus.kind === 'app' && group.app?.id === focus.appId)
 
   const toggleExpanded = (key) => {
@@ -246,7 +246,7 @@ export default function TopologyView({ instances, emptyMessage = 'No instances t
   const hasExpandable = layout.groups.some((group) => group.allHosts.length > MAX_HOSTS)
   const anyExpanded = layout.groups.some((group) => expanded.has(group.key))
 
-  if (!instances.length) {
+  if (!agents.length) {
     return (
       <div className="empty topology-empty">
         <Network size={30} />
@@ -339,7 +339,7 @@ export default function TopologyView({ instances, emptyMessage = 'No instances t
               <span>control plane</span>
             </span>
             <span className="topology-hub-stats">
-              <span><b>{stats.instances}</b> hosts</span>
+              <span><b>{stats.agents}</b> hosts</span>
               <span><b>{stats.unique}</b> app{stats.unique === 1 ? '' : 's'}</span>
               <span><b>{stats.links}</b> assignments</span>
             </span>
@@ -394,10 +394,10 @@ export default function TopologyView({ instances, emptyMessage = 'No instances t
                       key={`${group.key}-${inst.id}`}
                       className={`topology-node topology-agent topology-host agent-${aState} ${online ? '' : 'is-offline'} ${hostActive(group, inst.id) ? 'is-active' : ''}`}
                       style={{ left: layout.hostX, top, width: L.hostW, height: L.hostH }}
-                      onMouseEnter={() => setFocus({ kind: 'host', instanceId: inst.id })}
-                      onFocus={() => setFocus({ kind: 'host', instanceId: inst.id })}
+                      onMouseEnter={() => setFocus({ kind: 'host', agentId: inst.id })}
+                      onFocus={() => setFocus({ kind: 'host', agentId: inst.id })}
                       onBlur={() => setFocus(null)}
-                      onClick={() => navigate(`/instances/${inst.id}`)}
+                      onClick={() => navigate(`/agents/${inst.id}`)}
                       title={`${inst.name} · ${group.app ? `runs ${group.app.name}` : 'no application'} · ${stateLabel(aState)}`}
                       aria-label={`Open ${inst.name}`}
                     >

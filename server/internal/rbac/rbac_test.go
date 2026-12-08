@@ -22,16 +22,16 @@ func TestBuiltinRoles(t *testing.T) {
 	if !r.Authorize(nil, []string{"role:admin"}, ResCommands, ActionSync, "*") {
 		t.Error("admin should sync")
 	}
-	if !r.Authorize(nil, []string{"role:readonly"}, ResInstances, ActionGet, "*") {
-		t.Error("readonly should get instances")
+	if !r.Authorize(nil, []string{"role:readonly"}, ResAgents, ActionGet, "*") {
+		t.Error("readonly should get agents")
 	}
-	if r.Authorize(nil, []string{"role:readonly"}, ResInstances, ActionDelete, "*") {
-		t.Error("readonly must NOT delete instances")
+	if r.Authorize(nil, []string{"role:readonly"}, ResAgents, ActionDelete, "*") {
+		t.Error("readonly must NOT delete agents")
 	}
 	if r.Authorize(nil, []string{"role:readonly"}, ResCommands, ActionSync, "*") {
 		t.Error("readonly must NOT sync")
 	}
-	if r.Authorize(nil, nil, ResInstances, ActionGet, "*") {
+	if r.Authorize(nil, nil, ResAgents, ActionGet, "*") {
 		t.Error("anonymous must get nothing")
 	}
 }
@@ -50,7 +50,7 @@ func TestGroupBindingsToBuiltin(t *testing.T) {
 	if !r.Authorize([]string{"SRE-Platform"}, nil, ResCommands, ActionSync, "*") {
 		t.Error("SRE-Platform group should sync")
 	}
-	if r.Authorize([]string{"Security"}, nil, ResInstances, ActionGet, "*") {
+	if r.Authorize([]string{"Security"}, nil, ResAgents, ActionGet, "*") {
 		t.Error("unbound group must have no access")
 	}
 }
@@ -77,12 +77,12 @@ func TestCustomPolicyRoleWithActions(t *testing.T) {
 func TestCustomGroupReviewedAsPolicyIdentity(t *testing.T) {
 	// A policy may reference a group directly.
 	r := mustNew(t, Config{
-		Policies: []string{"p, Sensitive-Ops, instances, get, *"},
+		Policies: []string{"p, Sensitive-Ops, agents, get, *"},
 	})
-	if !r.Authorize([]string{"Sensitive-Ops"}, nil, ResInstances, ActionGet, "*") {
+	if !r.Authorize([]string{"Sensitive-Ops"}, nil, ResAgents, ActionGet, "*") {
 		t.Error("direct group policy should grant get")
 	}
-	if r.Authorize([]string{"Sensitive-Ops"}, nil, ResInstances, ActionCreate, "*") {
+	if r.Authorize([]string{"Sensitive-Ops"}, nil, ResAgents, ActionCreate, "*") {
 		t.Error("direct group policy must not grant create")
 	}
 }
@@ -116,7 +116,7 @@ func TestProjectObjectScope(t *testing.T) {
 	r := mustNew(t, Config{Policies: []string{
 		"p, role:finance, applications, get, finance",
 		"p, role:finance, applications, update, finance",
-		"p, role:finance, instances, get, finance",
+		"p, role:finance, agents, get, finance",
 	}})
 	if !r.Authorize(nil, []string{"role:finance"}, ResApplications, ActionUpdate, "finance") {
 		t.Fatal("finance role should update the finance project")

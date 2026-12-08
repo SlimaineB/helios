@@ -51,7 +51,7 @@ export default function CommandPalette({ open, onClose, can, navigate }) {
     const seq = ++entitySeq.current
     const timer = setTimeout(async () => {
       try {
-        const page = await api.instances(`?q=${encodeURIComponent(q)}&compact=1&limit=8`)
+        const page = await api.agents(`?q=${encodeURIComponent(q)}&compact=1&limit=8`)
         if (seq === entitySeq.current) setEntities(Array.isArray(page.items) ? page.items : [])
       } catch {
         if (seq === entitySeq.current) setEntities([])
@@ -65,7 +65,7 @@ export default function CommandPalette({ open, onClose, can, navigate }) {
       type: 'server',
       id: inst.id,
       label: `${inst.name} (id ${inst.id})`,
-      path: `/instances/${inst.id}`,
+      path: `/agents/${inst.id}`,
       hint: [inst.region, inst.project, inst.state].filter(Boolean).join(' · '),
     }))
     return [...filtered, ...servers]

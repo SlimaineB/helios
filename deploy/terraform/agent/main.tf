@@ -9,7 +9,7 @@ variable "server_url" {
   description = "Central hub base URL, e.g. http://hub.internal:8080"
 }
 variable "token" {
-  description = "Per-instance bootstrap token issued by the hub UI"
+  description = "Per-agent bootstrap token issued by the hub UI"
   sensitive   = true
 }
 variable "agent_url" {

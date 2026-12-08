@@ -67,7 +67,7 @@ func (s *Server) handleUpdateAppVariables(w http.ResponseWriter, r *http.Request
 func (s *Server) handleListAssignedVariables(w http.ResponseWriter, r *http.Request) {
 	instID, ok := idParam(r, "id")
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "invalid instance id")
+		writeErr(w, http.StatusBadRequest, "invalid agent id")
 		return
 	}
 	appID, ok := appIDParam(r)
@@ -75,7 +75,7 @@ func (s *Server) handleListAssignedVariables(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadRequest, "invalid app id")
 		return
 	}
-	if !s.requireInstanceScope(w, r, instID, "instances.get") {
+	if !s.requireAgentScope(w, r, instID, "agents.get") {
 		return
 	}
 	vars, err := s.store.AssignmentVariables(r.Context(), instID, appID)
@@ -89,7 +89,7 @@ func (s *Server) handleListAssignedVariables(w http.ResponseWriter, r *http.Requ
 func (s *Server) handleUpdateAssignedVariables(w http.ResponseWriter, r *http.Request) {
 	instID, ok := idParam(r, "id")
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "invalid instance id")
+		writeErr(w, http.StatusBadRequest, "invalid agent id")
 		return
 	}
 	appID, ok := appIDParam(r)
@@ -97,7 +97,7 @@ func (s *Server) handleUpdateAssignedVariables(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusBadRequest, "invalid app id")
 		return
 	}
-	if !s.requireInstanceScope(w, r, instID, "instances.update") {
+	if !s.requireAgentScope(w, r, instID, "agents.update") {
 		return
 	}
 	in, err := readVarsPayload(r)
@@ -172,12 +172,12 @@ func redactVars(vars []model.Variable) []model.Variable {
 
 // mergedVars builds the extra-vars map sent to an agent for one assignment:
 // legacy vars < app defaults < host overrides.
-func (s *Server) mergedVars(ctx context.Context, instanceID string, appID int64, legacy string) (string, error) {
+func (s *Server) mergedVars(ctx context.Context, agentID string, appID int64, legacy string) (string, error) {
 	appVars, err := s.store.AppVariables(ctx, appID)
 	if err != nil {
 		return "", err
 	}
-	hostVars, err := s.store.AssignmentVariables(ctx, instanceID, appID)
+	hostVars, err := s.store.AssignmentVariables(ctx, agentID, appID)
 	if err != nil {
 		return "", err
 	}

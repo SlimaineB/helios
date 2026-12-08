@@ -317,7 +317,7 @@ func buildDesired(docs []gitops.Document) (desiredState, error) {
 			if err != nil {
 				return out, fmt.Errorf("%s: %w", doc.Source, err)
 			}
-			key := assignmentKey(spec.Instance, spec.Application)
+			key := assignmentKey(spec.Agent, spec.Application)
 			if _, exists := out.assignments[key]; exists {
 				return out, fmt.Errorf("%s: duplicate assignment %s", doc.Source, key)
 			}
@@ -476,7 +476,7 @@ func (r *Reconciler) applyApplication(ctx context.Context, name string, spec git
 	if _, err := r.store.EnsureRepositoryByProjectURL(ctx, spec.Project, repoURL); err != nil {
 		return err
 	}
-	mode, source, inventoryData, tags, err := applicationRunnerFields(spec)
+	source, inventoryData, err := applicationInventoryFields(spec)
 	if err != nil {
 		return err
 	}
@@ -496,12 +496,10 @@ func (r *Reconciler) applyApplication(ctx context.Context, name string, spec git
 			InventorySource: source,
 			InventoryData:   inventoryData,
 			Vars:            spec.Vars,
-			AutoHeal:        spec.AutoHeal && mode != model.ExecRunner,
+			AutoHeal:        spec.AutoHeal,
 			SyncInterval:    spec.SyncInterval,
 			IgnorePaths:     spec.IgnorePaths,
 			Project:         spec.Project,
-			ExecutionMode:   mode,
-			RunnerTags:      tags,
 			Tags:            labels,
 		})
 		if err != nil {
@@ -519,12 +517,10 @@ func (r *Reconciler) applyApplication(ctx context.Context, name string, spec git
 	next.InventorySource = source
 	next.InventoryData = inventoryData
 	next.Vars = spec.Vars
-	next.AutoHeal = spec.AutoHeal && mode != model.ExecRunner
+	next.AutoHeal = spec.AutoHeal
 	next.SyncInterval = spec.SyncInterval
 	next.IgnorePaths = spec.IgnorePaths
 	next.Project = spec.Project
-	next.ExecutionMode = mode
-	next.RunnerTags = tags
 	next.Tags = labels
 	if reflect.DeepEqual(next, existing) {
 		summary["unchanged"]++
@@ -537,28 +533,14 @@ func (r *Reconciler) applyApplication(ctx context.Context, name string, spec git
 	return nil
 }
 
-func applicationRunnerFields(spec gitops.ApplicationSpec) (string, string, string, []string, error) {
-	mode := strings.TrimSpace(spec.ExecutionMode)
-	if mode == "" {
-		mode = model.ExecAgent
-	}
-	if mode != model.ExecAgent && mode != model.ExecRunner {
-		return "", "", "", nil, fmt.Errorf("executionMode must be agent or runner")
-	}
+func applicationInventoryFields(spec gitops.ApplicationSpec) (string, string, error) {
 	source := strings.TrimSpace(spec.InventorySource)
 	if source == "" {
 		source = model.InventorySourceRepo
 	}
-	tags := normalizeTags(spec.RunnerTags)
-	if mode == model.ExecAgent {
-		if source == model.InventorySourceHub {
-			return "", "", "", nil, fmt.Errorf("inventorySource=hub requires executionMode=runner")
-		}
-		return mode, model.InventorySourceRepo, "", nil, nil
-	}
 	switch source {
 	case model.InventorySourceRepo:
-		return mode, source, "", tags, nil
+		return source, "", nil
 	case model.InventorySourceHub:
 		data := strings.TrimSpace(spec.InventoryData)
 		if data == "" {
@@ -566,15 +548,15 @@ func applicationRunnerFields(spec gitops.ApplicationSpec) (string, string, strin
 		}
 		parsed, err := inventory.ParseJSON(data)
 		if err != nil {
-			return "", "", "", nil, fmt.Errorf("inventory: %w", err)
+			return "", "", fmt.Errorf("inventory: %w", err)
 		}
 		data, err = inventory.MarshalJSON(parsed)
 		if err != nil {
-			return "", "", "", nil, fmt.Errorf("inventory: %w", err)
+			return "", "", fmt.Errorf("inventory: %w", err)
 		}
-		return mode, source, data, tags, nil
+		return source, data, nil
 	default:
-		return "", "", "", nil, fmt.Errorf("inventorySource must be repo or hub")
+		return "", "", fmt.Errorf("inventorySource must be repo or hub")
 	}
 }
 
@@ -604,15 +586,15 @@ func (r *Reconciler) applyAssignment(ctx context.Context, spec gitops.Assignment
 		}
 		return err
 	}
-	inst, err := r.store.GetInstance(ctx, spec.Instance)
+	inst, err := r.store.GetAgent(ctx, spec.Agent)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("unknown instance %q", spec.Instance)
+			return fmt.Errorf("unknown agent %q", spec.Agent)
 		}
 		return err
 	}
 	if app.Project != inst.Project {
-		return fmt.Errorf("application %q and instance %q belong to different projects", app.Name, inst.ID)
+		return fmt.Errorf("application %q and agent %q belong to different projects", app.Name, inst.ID)
 	}
 	if spec.Project != "" && spec.Project != app.Project {
 		return fmt.Errorf("assignment project %q does not match application project %q", spec.Project, app.Project)
@@ -697,7 +679,7 @@ func managedDesired(d desiredState, m model.ManagedResource) bool {
 func (r *Reconciler) deleteManaged(ctx context.Context, m model.ManagedResource) error {
 	switch m.Kind {
 	case gitops.KindAssignment:
-		appName, instanceID, ok := splitAssignmentKey(m.Name)
+		appName, agentID, ok := splitAssignmentKey(m.Name)
 		if !ok {
 			return nil
 		}
@@ -707,7 +689,7 @@ func (r *Reconciler) deleteManaged(ctx context.Context, m model.ManagedResource)
 		} else if err != nil {
 			return err
 		}
-		return r.store.Unassign(ctx, instanceID, app.ID)
+		return r.store.Unassign(ctx, agentID, app.ID)
 	case gitops.KindApplication:
 		app, err := r.store.GetApplicationByName(ctx, m.Name)
 		if errors.Is(err, store.ErrNotFound) {
@@ -720,7 +702,7 @@ func (r *Reconciler) deleteManaged(ctx context.Context, m model.ManagedResource)
 			return err
 		}
 		if len(assignments) > 0 {
-			return fmt.Errorf("application is still assigned to %d instance(s)", len(assignments))
+			return fmt.Errorf("application is still assigned to %d agent(s)", len(assignments))
 		}
 		return r.store.DeleteApplication(ctx, app.ID)
 	case gitops.KindRepository:
@@ -750,12 +732,12 @@ func (r *Reconciler) deleteManaged(ctx context.Context, m model.ManagedResource)
 		if err != nil {
 			return err
 		}
-		instances, err := r.store.CountInstancesInProject(ctx, p.Name)
+		agents, err := r.store.CountAgentsInProject(ctx, p.Name)
 		if err != nil {
 			return err
 		}
-		if apps > 0 || instances > 0 {
-			return fmt.Errorf("project is still in use by %d application(s) and %d instance(s)", apps, instances)
+		if apps > 0 || agents > 0 {
+			return fmt.Errorf("project is still in use by %d application(s) and %d agent(s)", apps, agents)
 		}
 		return r.store.DeleteProject(ctx, p.ID)
 	}
@@ -806,9 +788,9 @@ func splitRepoManagedName(name string) (project, url string) {
 	return project, url
 }
 
-func assignmentKey(instance, app string) string { return instance + "::" + app }
+func assignmentKey(agent, app string) string { return agent + "::" + app }
 
-func splitAssignmentKey(key string) (app, instance string, ok bool) {
+func splitAssignmentKey(key string) (app, agent string, ok bool) {
 	parts := strings.SplitN(key, "::", 2)
 	if len(parts) != 2 {
 		return "", "", false

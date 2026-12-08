@@ -11,7 +11,7 @@ import (
 	"github.com/slim/helios/server/internal/model"
 )
 
-func TestDriftApplicationStatsAndCompactInstances(t *testing.T) {
+func TestDriftApplicationStatsAndCompactAgents(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -29,13 +29,13 @@ func TestDriftApplicationStatsAndCompactInstances(t *testing.T) {
 		{"drift-3", model.RunOK, true, true},
 		{"drift-free", "", false, false},
 	} {
-		if _, err := st.CreateInstance(ctx, model.Instance{ID: spec.id, Name: spec.id, TokenHash: "tok-" + spec.id}); err != nil {
+		if _, err := st.CreateAgent(ctx, model.Agent{ID: spec.id, Name: spec.id, TokenHash: "tok-" + spec.id}); err != nil {
 			t.Fatalf("create %s: %v", spec.id, err)
 		}
-		if err := st.TouchInstance(ctx, spec.id, "v1", spec.id, "linux", 30, now); err != nil {
+		if err := st.TouchAgent(ctx, spec.id, "v1", spec.id, "linux", 30, now); err != nil {
 			t.Fatalf("touch %s: %v", spec.id, err)
 		}
-		if err := st.UpdateInstanceState(ctx, spec.id, model.StateDrift, ""); err != nil {
+		if err := st.UpdateAgentState(ctx, spec.id, model.StateDrift, ""); err != nil {
 			t.Fatalf("state %s: %v", spec.id, err)
 		}
 		if !spec.assign {
@@ -45,7 +45,7 @@ func TestDriftApplicationStatsAndCompactInstances(t *testing.T) {
 			t.Fatalf("assign %s: %v", spec.id, err)
 		}
 		if spec.status != "" {
-			if _, err := st.CreateRun(ctx, model.Run{InstanceID: spec.id, AppID: app.ID, Mode: "check", Status: spec.status, StartedAt: now.Add(-time.Duration(i) * time.Minute), FinishedAt: now.Add(-time.Duration(i) * time.Minute)}); err != nil {
+			if _, err := st.CreateRun(ctx, model.Run{AgentID: spec.id, AppID: app.ID, Mode: "check", Status: spec.status, StartedAt: now.Add(-time.Duration(i) * time.Minute), FinishedAt: now.Add(-time.Duration(i) * time.Minute)}); err != nil {
 				t.Fatalf("run %s: %v", spec.id, err)
 			}
 		}
@@ -76,7 +76,7 @@ func TestDriftApplicationStatsAndCompactInstances(t *testing.T) {
 	if got.Total != 2 || got.Limit != 1 || len(got.Items) != 1 || got.Items[0].App.Application.ID != app.ID {
 		t.Fatalf("drift page: %+v", got)
 	}
-	if got.Stats.Total != 2 || got.Stats.Instances != 2 || got.Stats.Apps != 1 {
+	if got.Stats.Total != 2 || got.Stats.Agents != 2 || got.Stats.Apps != 1 {
 		t.Fatalf("drift stats: %+v", got.Stats)
 	}
 	if len(got.Facets.Apps) != 1 || len(got.Facets.Projects) != 1 {
@@ -95,7 +95,7 @@ func TestDriftApplicationStatsAndCompactInstances(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &appStats); err != nil {
 		t.Fatalf("decode app stats: %v", err)
 	}
-	if len(appStats.Items) != 1 || appStats.Items[0].Instances != 3 || appStats.Items[0].Drift != 1 || appStats.Items[0].Stuck != 1 || appStats.Items[0].Synced != 2 {
+	if len(appStats.Items) != 1 || appStats.Items[0].Agents != 3 || appStats.Items[0].Drift != 1 || appStats.Items[0].Stuck != 1 || appStats.Items[0].Synced != 2 {
 		t.Fatalf("app stats: %+v", appStats.Items)
 	}
 
@@ -107,15 +107,15 @@ func TestDriftApplicationStatsAndCompactInstances(t *testing.T) {
 		{"compact=1&app_ids=1", 3},
 		{"compact=1&repo=https%3A%2F%2Fexample.com%2Fweb.git", 3},
 	} {
-		req = httptest.NewRequest(http.MethodGet, "/api/v1/instances?"+tc.query, nil)
+		req = httptest.NewRequest(http.MethodGet, "/api/v1/agents?"+tc.query, nil)
 		rec = httptest.NewRecorder()
-		s.handleListInstances(rec, req)
+		s.handleListAgents(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("instances %s: status %d body %s", tc.query, rec.Code, rec.Body.String())
+			t.Fatalf("agents %s: status %d body %s", tc.query, rec.Code, rec.Body.String())
 		}
 		var page struct {
-			Items []InstanceWithApps `json:"items"`
-			Total int                `json:"total"`
+			Items []AgentWithApps `json:"items"`
+			Total int             `json:"total"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 			t.Fatalf("decode %s: %v", tc.query, err)
@@ -130,12 +130,12 @@ func TestDriftApplicationStatsAndCompactInstances(t *testing.T) {
 		}
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/instances?compact=1&unassigned=1", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/agents?compact=1&unassigned=1", nil)
 	rec = httptest.NewRecorder()
-	s.handleListInstances(rec, req)
+	s.handleListAgents(rec, req)
 	var page struct {
-		Items []InstanceWithApps `json:"items"`
-		Total int                `json:"total"`
+		Items []AgentWithApps `json:"items"`
+		Total int             `json:"total"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 		t.Fatalf("decode unassigned: %v", err)

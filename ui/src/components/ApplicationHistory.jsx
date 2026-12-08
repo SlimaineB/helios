@@ -15,7 +15,7 @@ const short = (c) => (c ? c.slice(0, 7) : '—')
 
 export default function ApplicationHistory({ app, onClose }) {
   const [rows, setRows] = useState([])
-  const [instanceNames, setInstanceNames] = useState(new Map())
+  const [agentNames, setAgentNames] = useState(new Map())
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -32,7 +32,7 @@ export default function ApplicationHistory({ app, onClose }) {
         if (cancelled) return
         setRows(d.items || [])
         setTotal(d.total)
-        setInstanceNames(new Map(Object.entries(d.instance_names || {})))
+        setAgentNames(new Map(Object.entries(d.agent_names || {})))
       })
       .catch((e) => { if (!cancelled) setError(e.message) })
       .finally(() => { if (!cancelled) setLoading(false) })
@@ -59,7 +59,7 @@ export default function ApplicationHistory({ app, onClose }) {
                 <tr>
                   <th style={{ width: '170px' }}>When</th>
                   <th>Revision</th>
-                  <th style={{ width: '180px' }}>Instance</th>
+                  <th style={{ width: '180px' }}>Agent</th>
                   <th style={{ width: '130px' }}>Action</th>
                   <th style={{ width: '100px' }}>Status</th>
                   <th style={{ width: '190px' }}>Inspect</th>
@@ -76,8 +76,8 @@ export default function ApplicationHistory({ app, onClose }) {
                       </div>
                     </td>
                     <td>
-                      <Link to={`/instances/${r.instance_id}`} className="entity-link mono">
-                        {instanceNames.get(r.instance_id) || r.instance_id}
+                      <Link to={`/agents/${r.agent_id}`} className="entity-link mono">
+                        {agentNames.get(r.agent_id) || r.agent_id}
                       </Link>
                     </td>
                     <td>

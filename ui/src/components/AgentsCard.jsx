@@ -5,15 +5,15 @@ import AutoHealChip, { hostAutoHealOn } from './AutoHealChip.jsx'
 import QuickMenu from './QuickMenu.jsx'
 import CopyButton from './CopyButton.jsx'
 import TagList from './TagList.jsx'
-import { stateLabel, instanceOnline } from '../api/client.js'
+import { stateLabel, agentOnline } from '../api/client.js'
 import { useAuth } from '../App.jsx'
 
 const fmtTime = (t) => (t ? new Date(t).toLocaleTimeString() : '—')
 
-export default function InstancesCard({ instance, onCheckAll, onApplyAll, onHostAutoHeal, selected, onSelect }) {
+export default function AgentsCard({ agent, onCheckAll, onApplyAll, onHostAutoHeal, selected, onSelect }) {
   const { can } = useAuth()
-  const isOnline = instanceOnline(instance)
-  const apps = instance.apps || []
+  const isOnline = agentOnline(agent)
+  const apps = agent.apps || []
   const counts = apps.reduce((acc, a) => {
     acc.total++
     if (a.stuck) acc.stuck++
@@ -25,48 +25,48 @@ export default function InstancesCard({ instance, onCheckAll, onApplyAll, onHost
     else acc.unknown++
     return acc
   }, { total: 0, synced: 0, drift: 0, failed: 0, stuck: 0, unknown: 0, autoheal: 0 })
-  const hostOn = hostAutoHealOn(instance)
-  const hostState = !isOnline ? 'offline' : instance.state === 'ok' ? 'ok' : instance.state || 'unknown'
+  const hostOn = hostAutoHealOn(agent)
+  const hostState = !isOnline ? 'offline' : agent.state === 'ok' ? 'ok' : agent.state || 'unknown'
   const canRun = can('commands', 'create') && apps.length > 0
 
   const menu = [
-    { label: 'Open details', icon: Server, to: `/instances/${instance.id}` },
+    { label: 'Open details', icon: Server, to: `/agents/${agent.id}` },
     { separator: true },
-    { label: 'Check all applications', icon: ClipboardCheck, onClick: () => onCheckAll?.(instance), disabled: !canRun },
-    { label: 'Apply all applications', icon: Play, onClick: () => onApplyAll?.(instance), disabled: !canRun },
+    { label: 'Check all applications', icon: ClipboardCheck, onClick: () => onCheckAll?.(agent), disabled: !canRun },
+    { label: 'Apply all applications', icon: Play, onClick: () => onApplyAll?.(agent), disabled: !canRun },
     { separator: true },
     {
       label: hostOn ? 'Disable host auto-heal' : 'Enable host auto-heal',
       icon: RefreshCw,
-      onClick: () => onHostAutoHeal?.(instance, !hostOn),
-      disabled: !can('instances', 'update'),
+      onClick: () => onHostAutoHeal?.(agent, !hostOn),
+      disabled: !can('agents', 'update'),
     },
   ]
 
   return (
-    <article className={`instance-card${selected ? ' selected' : ''}`}>
+    <article className={`agent-card${selected ? ' selected' : ''}`}>
       <header className="card-head">
         <input
           type="checkbox"
           className="card-select"
           checked={selected || false}
-          onChange={() => onSelect?.(instance.id)}
-          aria-label={`Select ${instance.name}`}
+          onChange={() => onSelect?.(agent.id)}
+          aria-label={`Select ${agent.name}`}
         />
-        <div className="instance-main">
+        <div className="agent-main">
           <span className={`status-dot ${isOnline ? 'online' : 'offline'}`} aria-hidden="true" />
-          <div className="instance-title">
-            <Link to={`/instances/${instance.id}`} className="instance-link"><strong>{instance.name}</strong></Link>
+          <div className="agent-title">
+            <Link to={`/agents/${agent.id}`} className="agent-link"><strong>{agent.name}</strong></Link>
           </div>
-          <span className="instance-meta">
-            <CopyButton value={String(instance.id)} size="small" title="Copy instance ID" />
-            {instance.id} · {instance.project || 'global'}{instance.region ? ` · ${instance.region}` : ''}
-            <TagList tags={instance.tags} />
+          <span className="agent-meta">
+            <CopyButton value={String(agent.id)} size="small" title="Copy agent ID" />
+            {agent.id} · {agent.project || 'global'}{agent.region ? ` · ${agent.region}` : ''}
+            <TagList tags={agent.tags} />
           </span>
         </div>
         <div className="card-actions">
           <Badge state={hostState} label={stateLabel(hostState)} small />
-          <QuickMenu label={`Actions for ${instance.name}`} items={menu} />
+          <QuickMenu label={`Actions for ${agent.name}`} items={menu} />
         </div>
       </header>
 
@@ -93,8 +93,8 @@ export default function InstancesCard({ instance, onCheckAll, onApplyAll, onHost
             <span>{counts.autoheal}/{counts.total} apps</span>
           </div>
         </div>
-        <div className="instance-summary-line">
-          <span className="muted">Last check {fmtTime(instance.last_check_at)}</span>
+        <div className="agent-summary-line">
+          <span className="muted">Last check {fmtTime(agent.last_check_at)}</span>
           {counts.drift > 0 && <span className="drift-text">{counts.drift} application{counts.drift === 1 ? '' : 's'} in drift</span>}
           {counts.total === 0 && <span className="muted">No application assigned</span>}
         </div>
@@ -111,12 +111,12 @@ export default function InstancesCard({ instance, onCheckAll, onApplyAll, onHost
             <input
               type="checkbox"
               checked={hostOn}
-              disabled={!can('instances', 'update')}
-              onChange={() => onHostAutoHeal?.(instance, !hostOn)}
+              disabled={!can('agents', 'update')}
+              onChange={() => onHostAutoHeal?.(agent, !hostOn)}
             />
             <span className="slider" />
           </label>
-          <Link className={`btn small${counts.drift ? ' warn' : ''}`} to={`/instances/${instance.id}`}>
+          <Link className={`btn small${counts.drift ? ' warn' : ''}`} to={`/agents/${agent.id}`}>
             {counts.drift ? 'Review drift' : 'Open details'}
           </Link>
         </div>

@@ -62,9 +62,9 @@ func decodeJSON(raw []byte, v any) error {
 
 func ok200(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) }
 
-// instanceListEnvelope carries each instance plus its apps for the dashboard.
-type InstanceWithApps struct {
-	model.Instance
+// agentListEnvelope carries each agent plus its apps for the dashboard.
+type AgentWithApps struct {
+	model.Agent
 	Apps []AppStatus `json:"apps"`
 }
 

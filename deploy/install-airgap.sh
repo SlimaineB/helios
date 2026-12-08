@@ -5,7 +5,7 @@
 #       --operator-password 'a-long-random-password'
 #
 #   sudo ./install-airgap.sh agent --server https://hub.example.com \
-#       --token '<instance-token>'
+#       --token '<agent-token>'
 #
 # The bundle contains release binaries, OS packages for one distribution and a
 # self-contained Ansible virtualenv. No network access is required.

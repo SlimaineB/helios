@@ -50,7 +50,7 @@ export default function LogsModal({ runId, onClose, initialView = 'text' }) {
           meta.resources.map((rr, i) => (
             <tr key={i}>
               <td className="mono">{rr.module}</td>
-              <td className="mono">{rr.target || <span className="muted">(instance)</span>}</td>
+              <td className="mono">{rr.target || <span className="muted">(agent)</span>}</td>
             </tr>
           ))
         ) : (

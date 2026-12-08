@@ -74,11 +74,10 @@ make compose-down     # stop, keep the database and agent state
 make compose-clean    # stop and delete the compose volumes
 ```
 
-The Docker lab exercises agent mode only. To work on runner mode, run
-`helios-runner` against the hub with `HELIOS_RUNNER_TOKEN` and
-`HELIOS_RUNNER_TAGS` set, mark an application as `runner` with matching tags,
-and point its inventory at hosts the runner can reach over SSH; see
-[Runners](RUNNERS.md) for the job model.
+The Docker lab exercises local execution. To work on SSH inventory mode, give
+an application an inventory (repo `inventory_path` or a hub-managed inventory)
+pointing at hosts the agent can reach over SSH; the same agent binary runs it.
+See [Inventory](INVENTORY.md) for the formats.
 
 ### Full Dex + PostgreSQL example
 

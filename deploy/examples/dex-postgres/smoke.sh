@@ -61,8 +61,8 @@ say "local admin auth ok"
 say "Waiting for bootstrap to assign demo to $AGENTS agents"
 count=0
 for _ in $(seq 1 120); do
-  instances=$(curl -fsS -u "$USER:$PASS" "$BASE/api/v1/instances?limit=500" 2>/dev/null || true)
-  count=$(printf '%s' "$instances" | jq -r '
+  agents=$(curl -fsS -u "$USER:$PASS" "$BASE/api/v1/agents?limit=500" 2>/dev/null || true)
+  count=$(printf '%s' "$agents" | jq -r '
     [.items[]? | select(.name | startswith("agent-"))
      | select(any(.apps[]?; .application.name == "demo"))] | length' 2>/dev/null || echo 0)
   [ "${count:-0}" -ge "$AGENTS" ] && break
