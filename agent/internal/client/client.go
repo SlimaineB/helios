@@ -82,6 +82,7 @@ type Command struct {
 	ID     int64  `json:"id"`
 	AppID  int64  `json:"app_id"`
 	Action string `json:"action"` // check | apply
+	Limit  string `json:"limit,omitempty"`
 }
 
 type CheckinOK struct {

@@ -236,6 +236,7 @@ stale `running` commands are requeued after 30 minutes.
 | `created_at` | `TEXT NOT NULL` | Creation timestamp |
 | `done_at` | `TEXT NULL` | Completion timestamp |
 | `claimed_at` | `TEXT NULL` | Last claim timestamp |
+| `command_limit` | `TEXT NOT NULL DEFAULT ''` | Comma-separated Ansible `--limit` hosts selected for this run |
 
 Index: `idx_commands_agent (agent_id)`.
 

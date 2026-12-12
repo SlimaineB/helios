@@ -84,7 +84,7 @@ export const api = {
   check: (id, appId) => request('POST', `/api/v1/agents/${id}/check`, { app_id: appId }),
   runs: (id, query) => request('GET', `/api/v1/agents/${id}/runs${query || ''}`),
   appRuns: (id, query) => request('GET', `/api/v1/applications/${id}/runs${query || ''}`),
-  runApplication: (id, mode) => request('POST', `/api/v1/applications/${id}/run`, { mode }),
+  runApplication: (id, mode, hosts = []) => request('POST', `/api/v1/applications/${id}/run`, { mode, hosts }),
   runLog: (runId) => request('GET', `/api/v1/runs/${runId}/log`),
 
   setAutoHeal: (id, appId, enabled, inherit) =>
@@ -131,6 +131,7 @@ export const api = {
   application: (id) => request('GET', `/api/v1/applications/${id}`),
   applicationInventory: (id) => request('GET', `/api/v1/applications/${id}/inventory`),
   saveApplicationInventory: (id, groups) => request('PUT', `/api/v1/applications/${id}/inventory`, { groups }),
+  resetApplicationInventory: (id) => request('DELETE', `/api/v1/applications/${id}/inventory`),
   applicationStats: () => request('GET', '/api/v1/application-stats'),
   createApplication: (app) => request('POST', '/api/v1/applications', app),
   updateApplication: (app) => request('PUT', `/api/v1/applications/${app.id}`, app),

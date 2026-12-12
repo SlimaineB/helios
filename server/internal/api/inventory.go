@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,6 +22,7 @@ type applicationInventory struct {
 	Source          string            `json:"source"`
 	InventorySource string            `json:"inventory_source"`
 	Editable        bool              `json:"editable"`
+	Overridden      bool              `json:"overridden,omitempty"`
 	Commit          string            `json:"commit,omitempty"`
 	Groups          []inventory.Group `json:"groups"`
 	Warnings        []string          `json:"warnings"`
@@ -29,7 +31,9 @@ type applicationInventory struct {
 }
 
 // handleApplicationInventory parses the application's static Ansible inventory
-// from the repo snapshot cache so operators can inspect it and pick hosts.
+// from the repo snapshot cache so operators can inspect it and pick hosts. For
+// repo inventories, an optional Helios-managed override stored in InventoryData
+// replaces the parsed groups.
 func (s *Server) handleApplicationInventory(w http.ResponseWriter, r *http.Request) {
 	id, ok := appIDParam(r)
 	if !ok {
@@ -58,7 +62,7 @@ func (s *Server) handleApplicationInventory(w http.ResponseWriter, r *http.Reque
 	if out.InventorySource == "" {
 		out.InventorySource = model.InventorySourceRepo
 	}
-	out.Editable = out.InventorySource == model.InventorySourceHub && s.allow(r, "applications.update", app.Project)
+	out.Editable = s.allow(r, "applications.update", app.Project)
 
 	if out.InventorySource == model.InventorySourceHub {
 		out.Enabled = true
@@ -74,21 +78,70 @@ func (s *Server) handleApplicationInventory(w http.ResponseWriter, r *http.Reque
 	}
 
 	source := strings.TrimSpace(app.InventoryPath)
+	var base repoInventory
 	if source == "" {
 		out.Warnings = append(out.Warnings, "This application has no inventory_path. Set it in the application configuration to preview hosts.")
-		writeJSON(w, http.StatusOK, out)
-		return
+	} else if s.repoCache == nil {
+		out.Warnings = append(out.Warnings, "The hub repo snapshot cache is disabled, so the inventory cannot be read.")
+	} else {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
+		base, err = s.readRepoInventory(r.Context(), app)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		out.Enabled = base.enabled
+		out.Commit = base.commit
+		out.Warnings = append(out.Warnings, base.warnings...)
+		out.Groups = base.groups
+		out.Dynamic = base.dynamic
+		out.DynamicFiles = base.dynamicFiles
+	}
+
+	if strings.TrimSpace(app.InventoryData) != "" {
+		override, perr := inventory.ParseJSON(app.InventoryData)
+		if perr != nil {
+			out.Warnings = append(out.Warnings, "Stored override is invalid: "+perr.Error())
+		} else {
+			out.Groups = override.Groups
+			out.Overridden = !sameInventoryGroups(base.groups, override.Groups)
+			out.Dynamic = false
+			out.DynamicFiles = nil
+			out.Enabled = true
+		}
+	}
+	redactInventoryGroups(out.Groups)
+	writeJSON(w, http.StatusOK, out)
+}
+
+type repoInventory struct {
+	groups       []inventory.Group
+	commit       string
+	dynamic      bool
+	dynamicFiles []string
+	warnings     []string
+	enabled      bool
+	loaded       bool
+}
+
+// readRepoInventory resolves the application's inventory path against the repo
+// snapshot cache. Expected problems (missing path, unsupported revision, parse
+// errors) are returned as warnings; only infrastructure failures are errors.
+func (s *Server) readRepoInventory(ctx context.Context, app model.Application) (repoInventory, error) {
+	var out repoInventory
+	source := strings.TrimSpace(app.InventoryPath)
+	if source == "" {
+		out.warnings = append(out.warnings, "This application has no inventory_path. Set it in the application configuration to preview hosts.")
+		return out, nil
 	}
 	if s.repoCache == nil {
-		out.Warnings = append(out.Warnings, "The hub repo snapshot cache is disabled, so the inventory cannot be read.")
-		writeJSON(w, http.StatusOK, out)
-		return
+		out.warnings = append(out.warnings, "The hub repo snapshot cache is disabled, so the inventory cannot be read.")
+		return out, nil
 	}
-	out.Enabled = true
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
+	out.enabled = true
 
 	creds := gitops.Creds{}
-	if repo, err := s.store.GetRepositoryByProjectURL(r.Context(), app.Project, app.RepoURL); err == nil {
+	if repo, err := s.store.GetRepositoryByProjectURL(ctx, app.Project, app.RepoURL); err == nil {
 		creds = gitops.Creds{
 			Username:           repo.Username,
 			Password:           repo.Password,
@@ -96,41 +149,44 @@ func (s *Server) handleApplicationInventory(w http.ResponseWriter, r *http.Reque
 			InsecureSkipVerify: repo.InsecureSkipVerify,
 		}
 	}
-	snap, err := s.repoCache.Ensure(r.Context(), app.RepoURL, app.Branch, creds, "")
+	snap, err := s.repoCache.Ensure(ctx, app.RepoURL, app.Branch, creds, "")
 	if err != nil {
 		if errors.Is(err, repocache.ErrUnsupportedRevision) {
-			out.Warnings = append(out.Warnings, "This revision is a semver range and cannot be previewed by the repo cache.")
-		} else {
-			s.internalError(w, r, err)
-			return
+			out.warnings = append(out.warnings, "This revision is a semver range and cannot be previewed by the repo cache.")
+			return out, nil
 		}
-		writeJSON(w, http.StatusOK, out)
-		return
+		return out, err
 	}
 	files, err := repocache.ReadTree(snap, source)
 	if err != nil {
-		out.Warnings = append(out.Warnings, fmt.Sprintf("Cannot read %q: %v", source, err))
-		writeJSON(w, http.StatusOK, out)
-		return
+		out.warnings = append(out.warnings, fmt.Sprintf("Cannot read %q: %v", source, err))
+		return out, nil
 	}
 	if len(files) == 0 {
-		out.Warnings = append(out.Warnings, fmt.Sprintf("No files found at %q in commit %s.", source, shortCommit(snap.Commit)))
-		writeJSON(w, http.StatusOK, out)
-		return
+		out.warnings = append(out.warnings, fmt.Sprintf("No files found at %q in commit %s.", source, shortCommit(snap.Commit)))
+		return out, nil
 	}
 	parsed := inventory.Parse(files)
-	out.Groups = parsed.Groups
-	out.Dynamic = parsed.Dynamic
-	out.DynamicFiles = parsed.DynamicFiles
-	out.Warnings = append(out.Warnings, parsed.Warnings...)
-	out.Commit = snap.Commit
-	redactInventoryGroups(out.Groups)
-	writeJSON(w, http.StatusOK, out)
+	out.groups = parsed.Groups
+	out.dynamic = parsed.Dynamic
+	out.dynamicFiles = parsed.DynamicFiles
+	out.warnings = append(out.warnings, parsed.Warnings...)
+	out.commit = snap.Commit
+	out.loaded = true
+	return out, nil
 }
 
-// handleUpdateApplicationInventory replaces the hub-managed inventory. Values
-// shown as redacted are restored from the stored inventory so editing a
-// preview never overwrites a secret with the placeholder.
+func sameInventoryGroups(a, b []inventory.Group) bool {
+	left, lerr := inventory.MarshalJSON(inventory.Result{Groups: a})
+	right, rerr := inventory.MarshalJSON(inventory.Result{Groups: b})
+	return lerr == nil && rerr == nil && left == right
+}
+
+// handleUpdateApplicationInventory stores the effective inventory for a hub or
+// repo application. For repo sources the document becomes a Helios override.
+// Values shown as redacted are restored from the stored override or the parsed
+// repository inventory so editing a preview never overwrites a secret with the
+// placeholder.
 func (s *Server) handleUpdateApplicationInventory(w http.ResponseWriter, r *http.Request) {
 	id, ok := appIDParam(r)
 	if !ok {
@@ -169,28 +225,98 @@ func (s *Server) handleUpdateApplicationInventory(w http.ResponseWriter, r *http
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if old, perr := inventory.ParseJSON(app.InventoryData); perr == nil {
+	source := app.InventorySource
+	if source == "" {
+		source = model.InventorySourceRepo
+	}
+	var base repoInventory
+	if source == model.InventorySourceRepo {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
+		base, err = s.readRepoInventory(r.Context(), app)
+		if err != nil {
+			s.log.Warn("failed to read repo inventory while saving override", "app", app.ID, "error", err)
+		}
+	}
+	if old, perr := inventory.ParseJSON(app.InventoryData); perr == nil && strings.TrimSpace(app.InventoryData) != "" {
 		restoreRedactedInventory(in, old)
+	} else if base.loaded {
+		restoreRedactedInventory(in, inventory.Result{Groups: base.groups})
 	}
 	data, err := inventory.MarshalJSON(in)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	if err := s.store.SetApplicationInventory(r.Context(), app.ID, model.InventorySourceHub, data); err != nil {
+	overridden := false
+	if source == model.InventorySourceRepo {
+		overridden = !sameInventoryGroups(base.groups, in.Groups)
+		// An override identical to the repository baseline carries no extra
+		// information; keep the row clean so a later repo change is visible.
+		if !overridden {
+			data = ""
+		}
+	}
+	if err := s.store.SetApplicationInventory(r.Context(), app.ID, source, data); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
 	out := applicationInventory{
-		Enabled:         true,
-		Source:          "",
-		InventorySource: model.InventorySourceHub,
+		Enabled:         source == model.InventorySourceHub || base.enabled,
+		Source:          app.InventoryPath,
+		InventorySource: source,
 		Editable:        true,
+		Overridden:      overridden,
+		Commit:          base.commit,
 		Groups:          in.Groups,
 		Warnings:        []string{},
 	}
+	if source == model.InventorySourceRepo {
+		out.Warnings = append(out.Warnings, base.warnings...)
+	}
 	redactInventoryGroups(out.Groups)
 	writeJSON(w, http.StatusOK, out)
+}
+
+// handleResetApplicationInventory drops a Helios-managed inventory override.
+// Repo-backed applications fall back to their repository inventory; hub-managed
+// applications become empty until operators add groups again.
+func (s *Server) handleResetApplicationInventory(w http.ResponseWriter, r *http.Request) {
+	id, ok := appIDParam(r)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "missing app id")
+		return
+	}
+	app, err := s.store.GetApplication(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "application not found")
+			return
+		}
+		s.internalError(w, r, err)
+		return
+	}
+	if !s.requireObject(w, r, "applications.update", app.Project) {
+		return
+	}
+	owners, err := s.managedOwners(r.Context())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	applyManaged(&app.ManagedBy, &app.ManagedByRepoID, owners, gitops.KindApplication, app.Name)
+	if app.ManagedBy != "" {
+		writeErr(w, http.StatusConflict, "application is managed by GitOps; edit the config repository instead")
+		return
+	}
+	source := app.InventorySource
+	if source == "" {
+		source = model.InventorySourceRepo
+	}
+	if err := s.store.SetApplicationInventory(r.Context(), app.ID, source, ""); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func redactInventoryGroups(groups []inventory.Group) {

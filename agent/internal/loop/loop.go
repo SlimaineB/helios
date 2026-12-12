@@ -31,11 +31,11 @@ type Agent struct {
 	runner *ansible.Runner
 	log    *slog.Logger
 
-	agentID string
-	hostname   string
-	version    string
-	platform   string
-	hostInfo   client.HostInfo
+	agentID  string
+	hostname string
+	version  string
+	platform string
+	hostInfo client.HostInfo
 
 	mu        sync.Mutex
 	states    map[int64]*appState
@@ -283,7 +283,7 @@ func (a *Agent) checkinPayload() client.CheckinIn {
 		pollSecs = 1
 	}
 	return client.CheckinIn{
-		AgentID:   a.agentIDValue(),
+		AgentID:      a.agentIDValue(),
 		Version:      a.version,
 		Hostname:     a.hostname,
 		Platform:     a.platform,
@@ -685,6 +685,9 @@ func (a *Agent) processCommand(ctx context.Context, cmd client.Command) error {
 	}
 	if target != nil && target.Cleanup != nil {
 		defer target.Cleanup()
+	}
+	if target != nil && strings.TrimSpace(cmd.Limit) != "" {
+		target.Limit = cmd.Limit
 	}
 	if cmd.Action == "apply" {
 		// Safety: refuse to deploy if the control plane went away after the

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
+  Braces,
   ArrowLeft,
   ClipboardCheck,
   ExternalLink,
@@ -12,6 +13,7 @@ import {
   Network,
   Pencil,
   Play,
+  Plus,
   Server,
   Settings2,
   Trash2,
@@ -21,7 +23,10 @@ import Badge from './Badge.jsx'
 import GitOpsBadge, { managedByGitOps, managedTitle } from './GitOpsBadge.jsx'
 import AutoHealChip from './AutoHealChip.jsx'
 import HealthBadge from './HealthBadge.jsx'
+import ConfirmDialog from './ConfirmDialog.jsx'
 import CopyButton from './CopyButton.jsx'
+import DeployDialog from './DeployDialog.jsx'
+import InventoryVariables from './InventoryVariables.jsx'
 import QuickMenu from './QuickMenu.jsx'
 import TagList from './TagList.jsx'
 import { api, projectLabel } from '../api/client.js'
@@ -114,6 +119,11 @@ export default function ApplicationDetail({
   const [draftGroups, setDraftGroups] = useState([])
   const [newGroup, setNewGroup] = useState('')
   const [savingInventory, setSavingInventory] = useState(false)
+  const [showVariables, setShowVariables] = useState(false)
+  const [runMode, setRunMode] = useState(null)
+  const [runBusy, setRunBusy] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const readOnly = managedByGitOps(app)
 
   useEffect(() => { setAutoheal(app.autoheal) }, [app.id, app.autoheal])
@@ -189,11 +199,26 @@ export default function ApplicationDetail({
     try {
       const data = await api.saveApplicationInventory(app.id, toInventoryGroups(draftGroups))
       setInventory(data)
-      toast.success('Inventory saved')
+      toast.success(data.inventory_source === 'repo' ? 'Inventory override saved' : 'Inventory saved')
     } catch (e) {
       toast.error(e.message || 'Failed to save inventory')
     } finally {
       setSavingInventory(false)
+    }
+  }
+  const resetInventory = async () => {
+    if (resetting) return
+    setResetting(true)
+    try {
+      await api.resetApplicationInventory(app.id)
+      const data = await api.applicationInventory(app.id)
+      setInventory(data)
+      setResetOpen(false)
+      toast.success(inventory?.inventory_source === 'hub' ? 'Inventory cleared' : 'Repository inventory restored')
+    } catch (e) {
+      toast.error(e.message || 'Failed to reset inventory')
+    } finally {
+      setResetting(false)
     }
   }
 
@@ -230,16 +255,30 @@ export default function ApplicationDetail({
     .filter(({ assignment }) => !!assignment)
 
   const available = availableAgents || []
-  const inventoryHostCount = (inventory?.groups || [])
+  const inventoryGroups = inventory?.groups || []
+  const inventoryHostCount = inventoryGroups
     .reduce((total, group) => total + (group.hosts?.length || 0), 0)
 
-  const runJob = async (mode) => {
+  const runNow = async (mode, hosts = []) => {
+    setRunBusy(true)
     try {
-      await api.runApplication(app.id, mode)
-      toast.success(mode === 'apply' ? 'Apply queued on assigned agents' : 'Check queued on assigned agents')
+      await api.runApplication(app.id, mode, hosts)
+      const scope = hosts.length ? ` on ${hosts.length} host${hosts.length === 1 ? '' : 's'}` : ''
+      toast.success(`${mode === 'apply' ? 'Apply' : 'Check'} queued${scope}`)
+      setRunMode(null)
     } catch (e) {
       toast.error(e.message)
+    } finally {
+      setRunBusy(false)
     }
+  }
+  const startRun = (mode) => {
+    const hasHosts = inventoryGroups.some((group) => (group.hosts || []).length > 0)
+    if (!hasHosts || inventory?.dynamic) {
+      runNow(mode)
+      return
+    }
+    setRunMode(mode)
   }
 
   const assign = async () => {
@@ -278,10 +317,10 @@ export default function ApplicationDetail({
         <div className="detail-head-actions">
           {can('commands', 'create') && s.agents > 0 && (
             <>
-              <button type="button" className="btn" onClick={() => runJob('apply')}>
+              <button type="button" className="btn" onClick={() => startRun('apply')}>
                 <Play size={15} /> Apply
               </button>
-              <button type="button" className="btn ghost" onClick={() => runJob('check')}>
+              <button type="button" className="btn ghost" onClick={() => startRun('check')}>
                 <ClipboardCheck size={15} /> Check
               </button>
             </>
@@ -409,148 +448,259 @@ export default function ApplicationDetail({
       </details>
 
       {(app.inventory_path || app.inventory_source === 'hub') && (
-      <details className="detail-panel">
-        <summary>
-          <Network size={15} /> Inventory
-          {inventoryHostCount > 0 && <span className="muted detail-count">{inventoryHostCount} hosts</span>}
-        </summary>
-        <div className="detail-panel-body">
-          {inventoryLoading && <p className="muted">Loading inventory…</p>}
-          {inventoryError && <div className="error">{inventoryError}</div>}
-          {inventory && (
-            <>
-              <div className="inventory-meta">
-                <span className="mono">
-                  {inventory.inventory_source === 'hub' ? 'Helios-managed' : (inventory.source || 'no inventory_path set')}
-                </span>
-                {inventory.commit && <span className="muted mono">{inventory.commit.slice(0, 7)}</span>}
-              </div>
-              {(inventory.warnings || []).map((warning) => (
-                <div className="inventory-warning" key={warning}>
-                  <AlertTriangle size={14} /> <span>{warning}</span>
-                </div>
-              ))}
-              {inventory.inventory_source !== 'hub' && inventory.dynamic && (
-                <div className="inventory-dynamic">
-                  <Info size={14} />
-                  <div>
-                    <strong>Dynamic inventory</strong>
-                    <p className="muted">Hosts are resolved by the agent when Ansible runs. The hub cannot preview them.</p>
-                    {(inventory.dynamic_files || []).length > 0 && (
-                      <ul className="mono">
-                        {inventory.dynamic_files.map((file) => <li key={file}>{file}</li>)}
-                      </ul>
+        <details className="detail-panel inventory-panel">
+          <summary>
+            <Network size={15} /> Inventory
+            {inventoryGroups.length > 0 && (
+              <span className="muted detail-count">
+                {inventoryGroups.length} group{inventoryGroups.length === 1 ? '' : 's'} · {inventoryHostCount} host{inventoryHostCount === 1 ? '' : 's'}
+              </span>
+            )}
+            {inventory?.overridden && (
+              <span className="inventory-pill warn inventory-summary-pill">
+                <AlertTriangle size={12} /> Not synced with repo
+              </span>
+            )}
+          </summary>
+          <div className="detail-panel-body">
+            {inventoryLoading && <p className="muted inventory-loading">Loading inventory…</p>}
+            {inventoryError && <div className="error">{inventoryError}</div>}
+            {inventory && (
+              <div className="inventory-content">
+                <div className="inventory-source">
+                  <span className={`inventory-source-icon ${inventory.inventory_source === 'hub' ? 'hub' : 'repo'}`}>
+                    {inventory.inventory_source === 'hub' ? <Network size={16} /> : <GitBranch size={16} />}
+                  </span>
+                  <div className="inventory-source-copy">
+                    <strong>
+                      {inventory.inventory_source === 'hub'
+                        ? 'Helios-managed inventory'
+                        : (inventory.source || app.inventory_path || 'Repository inventory')}
+                    </strong>
+                    <span className="sub muted">
+                      {inventory.inventory_source === 'hub'
+                        ? 'Maintained here and sent to assigned agents, which run Ansible over SSH.'
+                        : inventory.overridden
+                          ? 'Stored in Helios and different from the repository inventory. Agents use this override until it is reset.'
+                          : inventory.dynamic
+                            ? `Dynamic inventory resolved by the agent at run time${app.inventory_path ? ` · ${app.inventory_path}` : ''}.`
+                            : `Read from the repository${app.inventory_path ? ` · ${app.inventory_path}` : ''}.`}
+                    </span>
+                  </div>
+                  <div className="inventory-source-meta">
+                    <span className="inventory-pill"><Network size={12} /> {inventoryGroups.length} groups</span>
+                    <span className="inventory-pill"><Server size={12} /> {inventoryHostCount} hosts</span>
+                    {inventory.commit && <span className="inventory-pill mono" title="Inventory revision">{inventory.commit.slice(0, 7)}</span>}
+                    {inventory.overridden && (
+                      <span className="inventory-pill warn" title="This inventory is stored in Helios and differs from the repository">
+                        <AlertTriangle size={12} /> Not synced with repo
+                      </span>
                     )}
-                  </div>
-                </div>
-              )}
-              {inventory.inventory_source === 'hub' && inventory.editable ? (
-                <div className="inventory-editor">
-                  {draftGroups.length === 0 && <p className="muted">No groups yet. Add one to start.</p>}
-                  {draftGroups.map((group, gi) => (
-                    <div className="inventory-group inventory-group-edit" key={gi}>
-                      <div className="inventory-group-head">
-                        <input value={group.name} onChange={(e) => updateGroup(gi, { name: e.target.value })} placeholder="group name" aria-label="Group name" />
-                        <button type="button" className="btn ghost small" onClick={() => removeGroup(gi)}>Remove group</button>
-                      </div>
-                      <div className="two">
-                        <label>
-                          Children (comma separated)
-                          <input value={group.childrenText} onChange={(e) => updateGroup(gi, { childrenText: e.target.value })} placeholder="base, dbservers" />
-                        </label>
-                        <label>
-                          Group vars (key=value)
-                          <input value={group.varsText} onChange={(e) => updateGroup(gi, { varsText: e.target.value })} placeholder="ansible_user=deploy" />
-                        </label>
-                      </div>
-                      <div className="table-wrap">
-                        <table className="grid">
-                          <thead>
-                            <tr>
-                              <th>Host</th>
-                              <th>Vars (key=value)</th>
-                              <th style={{ width: '40px' }} />
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {group.hosts.map((host, hi) => (
-                              <tr key={hi}>
-                                <td><input value={host.name} onChange={(e) => updateHost(gi, hi, { name: e.target.value })} placeholder="web-1" aria-label="Host name" /></td>
-                                <td><input value={host.varsText} onChange={(e) => updateHost(gi, hi, { varsText: e.target.value })} placeholder="ansible_host=10.0.0.11 ansible_user=deploy" aria-label="Host vars" /></td>
-                                <td>
-                                  <button type="button" className="btn ghost small" title="Remove host" onClick={() => removeHost(gi, hi)}>
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <button type="button" className="btn ghost small" onClick={() => addHost(gi)}>Add host</button>
-                    </div>
-                  ))}
-                  <div className="inventory-add-group">
-                    <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="new group name" />
-                    <button type="button" className="btn ghost" onClick={addGroup}>Add group</button>
-                  </div>
-                  <div className="inventory-editor-actions">
-                    <button type="button" className="btn" onClick={saveInventory} disabled={savingInventory}>
-                      {savingInventory ? 'Saving…' : 'Save inventory'}
+                    <button type="button" className="btn ghost small" onClick={() => setShowVariables(true)}>
+                      <Braces size={13} /> Variables
                     </button>
                   </div>
                 </div>
-              ) : (
-                (inventory.groups || []).length === 0 ? (
-                  !inventoryLoading && !inventory.dynamic && !(inventory.warnings || []).length && (
-                    <p className="muted">No hosts parsed from this inventory.</p>
-                  )
-                ) : (
-                  inventory.groups.map((group) => (
-                    <div className="inventory-group" key={group.name}>
-                      <h4>
-                        {group.name}
-                        <span className="muted">{group.hosts?.length || 0} hosts</span>
-                      </h4>
-                      {(group.hosts || []).length > 0 && (
-                        <div className="table-wrap">
-                          <table className="grid">
-                            <thead>
-                              <tr>
-                                <th>Host</th>
-                                <th>Connection</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {group.hosts.map((host) => {
-                                const vars = host.vars || {}
-                                const connection = [
-                                  vars.ansible_host,
-                                  vars.ansible_user,
-                                  vars.ansible_port ? `:${vars.ansible_port}` : '',
-                                ].filter(Boolean).join(' · ')
-                                return (
-                                  <tr key={host.name}>
-                                    <td><span className="mono">{host.name}</span></td>
-                                    <td className="muted mono">{connection || '—'}</td>
-                                  </tr>
-                                )
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                      {(group.children || []).length > 0 && (
-                        <p className="sub muted">Children: {group.children.join(', ')}</p>
+
+                {(inventory.warnings || []).map((warning) => (
+                  <div className="inventory-warning" key={warning}>
+                    <AlertTriangle size={14} /> <span>{warning}</span>
+                  </div>
+                ))}
+
+                {inventory.inventory_source !== 'hub' && inventory.dynamic && (
+                  <div className="inventory-dynamic">
+                    <Info size={14} />
+                    <div>
+                      <strong>Dynamic inventory</strong>
+                      <p className="muted">Hosts are resolved by the agent when Ansible runs. The hub cannot preview them.</p>
+                      {(inventory.dynamic_files || []).length > 0 && (
+                        <ul className="mono">
+                          {inventory.dynamic_files.map((file) => <li key={file}>{file}</li>)}
+                        </ul>
                       )}
                     </div>
-                  ))
-                )
-              )}
-            </>
-          )}
-        </div>
-      </details>
+                  </div>
+                )}
+
+                {inventory.editable && !readOnly ? (
+                  <div className="inventory-editor">
+                    {draftGroups.length === 0 ? (
+                      <div className="inventory-empty">
+                        <Network size={20} />
+                        <strong>No groups yet</strong>
+                        <span className="muted">Add a group, then list the hosts Ansible should manage.</span>
+                      </div>
+                    ) : (
+                      <div className="inventory-groups">
+                        {draftGroups.map((group, gi) => (
+                          <section className="inv-group" key={gi}>
+                            <header className="inv-group-head">
+                              <span className="inv-group-marker" aria-hidden="true" />
+                              <input
+                                className="inv-group-name"
+                                value={group.name}
+                                onChange={(e) => updateGroup(gi, { name: e.target.value })}
+                                placeholder="Group name"
+                                aria-label="Group name"
+                              />
+                              <span className="inv-group-count">
+                                {group.hosts.length} host{group.hosts.length === 1 ? '' : 's'} · {Object.keys(textToVars(group.varsText)).length} var{Object.keys(textToVars(group.varsText)).length === 1 ? '' : 's'}
+                              </span>
+                              <button
+                                type="button"
+                                className="inv-icon-btn"
+                                title="Remove group"
+                                aria-label={`Remove group ${group.name || gi + 1}`}
+                                onClick={() => removeGroup(gi)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </header>
+                            <div className="inv-group-fields">
+                              <label>
+                                <span>Children</span>
+                                <input
+                                  value={group.childrenText}
+                                  onChange={(e) => updateGroup(gi, { childrenText: e.target.value })}
+                                  placeholder="base, dbservers"
+                                />
+                              </label>
+                              <label>
+                                <span>Group vars</span>
+                                <input
+                                  value={group.varsText}
+                                  onChange={(e) => updateGroup(gi, { varsText: e.target.value })}
+                                  placeholder="ansible_user=deploy"
+                                />
+                              </label>
+                            </div>
+                            <div className="inv-hosts">
+                              <div className="inv-hosts-head"><span>Host</span><span>Variables</span><span /></div>
+                              {group.hosts.length === 0 ? (
+                                <div className="inv-hosts-empty">No hosts in this group yet.</div>
+                              ) : (
+                                group.hosts.map((host, hi) => (
+                                  <div className="inv-host-row" key={hi}>
+                                    <input
+                                      value={host.name}
+                                      onChange={(e) => updateHost(gi, hi, { name: e.target.value })}
+                                      placeholder="web-1"
+                                      aria-label="Host name"
+                                    />
+                                    <input
+                                      value={host.varsText}
+                                      onChange={(e) => updateHost(gi, hi, { varsText: e.target.value })}
+                                      placeholder="ansible_host=10.0.0.11 ansible_user=deploy"
+                                      aria-label="Host vars"
+                                    />
+                                    <button
+                                      type="button"
+                                      className="inv-icon-btn"
+                                      title="Remove host"
+                                      aria-label={`Remove host ${host.name || hi + 1}`}
+                                      onClick={() => removeHost(gi, hi)}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                ))
+                              )}
+                              <button type="button" className="btn ghost small inv-add-host" onClick={() => addHost(gi)}>
+                                <Plus size={13} /> Add host
+                              </button>
+                            </div>
+                          </section>
+                        ))}
+                      </div>
+                    )}
+                    <div className="inventory-add-group">
+                      <input
+                        value={newGroup}
+                        onChange={(e) => setNewGroup(e.target.value)}
+                        placeholder="New group name"
+                        aria-label="New group name"
+                      />
+                      <button type="button" className="btn ghost" onClick={addGroup}>
+                        <Plus size={14} /> Add group
+                      </button>
+                    </div>
+                    <div className="inventory-savebar">
+                      <span className="sub muted">
+                        {inventory.inventory_source === 'repo'
+                          ? 'Saving stores a Helios override that replaces the repository inventory for agents.'
+                          : 'Agents pick up changes on their next check-in.'}
+                      </span>
+                      <div className="inventory-savebar-actions">
+                        {inventory.inventory_source === 'repo' && inventory.overridden && (
+                          <button type="button" className="btn ghost" onClick={() => setResetOpen(true)} disabled={savingInventory || resetting}>
+                            Reset to repo
+                          </button>
+                        )}
+                        <button type="button" className="btn primary" onClick={saveInventory} disabled={savingInventory || resetting}>
+                          {savingInventory ? 'Saving…' : inventory.inventory_source === 'repo' ? 'Save override' : 'Save inventory'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="inventory-readonly">
+                    {inventoryGroups.length === 0 ? (
+                      !inventoryLoading && !inventory.dynamic && !(inventory.warnings || []).length && (
+                        <div className="inventory-empty">
+                          <Network size={20} />
+                          <strong>No hosts parsed</strong>
+                          <span className="muted">This inventory does not expose any hosts to the hub.</span>
+                        </div>
+                      )
+                    ) : (
+                      <div className="inventory-groups">
+                        {inventoryGroups.map((group) => (
+                          <section className="inv-group inv-group-read" key={group.name}>
+                            <header className="inv-group-head">
+                              <span className="inv-group-marker" aria-hidden="true" />
+                              <h4 className="inv-group-name">{group.name}</h4>
+                              <span className="inv-group-count">
+                                {group.hosts?.length || 0} host{(group.hosts?.length || 0) === 1 ? '' : 's'} · {Object.keys(group.vars || {}).length} var{Object.keys(group.vars || {}).length === 1 ? '' : 's'}
+                              </span>
+                              {(group.children || []).length > 0 && (
+                                <span className="inv-children">
+                                  {(group.children || []).map((child) => <span className="inv-chip" key={child}>{child}</span>)}
+                                </span>
+                              )}
+                            </header>
+                            {(group.hosts || []).length === 0 ? (
+                              <div className="inv-hosts-empty">No hosts in this group.</div>
+                            ) : (
+                              <div className="inv-hosts">
+                                <div className="inv-hosts-head"><span>Host</span><span>Connection</span></div>
+                                {(group.hosts || []).map((host) => {
+                                  const vars = host.vars || {}
+                                  const target = vars.ansible_host
+                                    ? `${vars.ansible_host}${vars.ansible_port ? `:${vars.ansible_port}` : ''}`
+                                    : (vars.ansible_port ? `:${vars.ansible_port}` : '')
+                                  const connection = vars.ansible_user && target
+                                    ? `${vars.ansible_user}@${target}`
+                                    : (target || vars.ansible_user || '')
+                                  return (
+                                    <div className="inv-host-row inv-host-read" key={host.name}>
+                                      <span className="mono">{host.name}</span>
+                                      <span className="muted mono">{connection || '—'}</span>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </section>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
       )}
 
       <h2 className="detail-section-heading">
@@ -660,6 +810,32 @@ export default function ApplicationDetail({
             </p>
           )}
         </>
+      )}
+
+      {showVariables && inventory && (
+        <InventoryVariables app={app} inventory={inventory} onClose={() => setShowVariables(false)} />
+      )}
+
+      {runMode && (
+        <DeployDialog
+          app={app}
+          mode={runMode}
+          inventory={inventory}
+          busy={runBusy}
+          onClose={() => { if (!runBusy) setRunMode(null) }}
+          onConfirm={(hosts) => runNow(runMode, hosts)}
+        />
+      )}
+
+      {resetOpen && (
+        <ConfirmDialog
+          open
+          title="Reset inventory override?"
+          message="Helios will discard the stored override and agents will use the repository inventory again."
+          variant="warn"
+          onCancel={() => { if (!resetting) setResetOpen(false) }}
+          onConfirm={resetInventory}
+        />
       )}
 
     </section>

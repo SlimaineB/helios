@@ -33,6 +33,33 @@ import (
 )
 
 var revisionRe = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
+var commandHostRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// commandHostLimit joins selected inventory hosts into an Ansible --limit
+// pattern. Host names come from operator input, so reject characters that can
+// change the pattern meaning (commas, whitespace, colons, exclusions).
+func commandHostLimit(hosts []string) (string, error) {
+	out := make([]string, 0, len(hosts))
+	seen := make(map[string]bool, len(hosts))
+	for _, raw := range hosts {
+		host := strings.TrimSpace(raw)
+		if host == "" || seen[host] {
+			continue
+		}
+		if !commandHostRe.MatchString(host) {
+			return "", fmt.Errorf("invalid host name %q", host)
+		}
+		seen[host] = true
+		out = append(out, host)
+	}
+	return strings.Join(out, ","), nil
+}
+
+func appHasInventory(app model.Application) bool {
+	return app.InventorySource == model.InventorySourceHub ||
+		strings.TrimSpace(app.InventoryPath) != "" ||
+		strings.TrimSpace(app.InventoryData) != ""
+}
 
 type Server struct {
 	store         store.Store
@@ -1040,10 +1067,16 @@ func (s *Server) handleCreateAgentCommand(w http.ResponseWriter, r *http.Request
 	id, _ := idParam(r, "id")
 	action := r.PathValue("action")
 	var body struct {
-		AppID int64 `json:"app_id"`
+		AppID int64    `json:"app_id"`
+		Hosts []string `json:"hosts"`
 	}
 	if err := readJSON(r, &body); err != nil || body.AppID == 0 {
 		writeErr(w, http.StatusBadRequest, "app_id is required")
+		return
+	}
+	limit, err := commandHostLimit(body.Hosts)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if action != model.ActionCheck && action != model.ActionApply {
@@ -1079,6 +1112,7 @@ func (s *Server) handleCreateAgentCommand(w http.ResponseWriter, r *http.Request
 		AgentID: id,
 		AppID:   body.AppID,
 		Action:  action,
+		Limit:   limit,
 	})
 	if err != nil {
 		s.internalError(w, r, err)
@@ -1097,7 +1131,8 @@ func (s *Server) handleRunApplication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Mode string `json:"mode"`
+		Mode  string   `json:"mode"`
+		Hosts []string `json:"hosts"`
 	}
 	_ = readJSON(r, &body)
 	mode := strings.TrimSpace(body.Mode)
@@ -1108,12 +1143,21 @@ func (s *Server) handleRunApplication(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "mode must be check|apply")
 		return
 	}
+	limit, err := commandHostLimit(body.Hosts)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	app, err := s.store.GetApplication(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "application not found")
 		return
 	}
 	if !s.requireObject(w, r, "commands.create", app.Project) {
+		return
+	}
+	if limit != "" && !appHasInventory(app) {
+		writeErr(w, http.StatusBadRequest, "host selection requires an inventory")
 		return
 	}
 	if mode == model.ActionApply && s.frozen(r.Context(), app.ID) {
@@ -1140,6 +1184,7 @@ func (s *Server) handleRunApplication(w http.ResponseWriter, r *http.Request) {
 			AgentID: a.AgentID,
 			AppID:   app.ID,
 			Action:  mode,
+			Limit:   limit,
 		})
 		if err != nil {
 			s.internalError(w, r, err)
@@ -2304,6 +2349,12 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 		// Merge: legacy vars < app defaults < this host's overrides.
 		if merged, err := mergeVarsJSON(app.Vars, appVars[a.AppID], hostVars[a.AppID]); err == nil {
 			app.Vars = merged
+		}
+		// Repo inventory overrides are stored in InventoryData. Present them to
+		// the agent as hub-managed data so it uses the override verbatim instead
+		// of reading the repository file.
+		if app.InventorySource == model.InventorySourceRepo && strings.TrimSpace(app.InventoryData) != "" {
+			app.InventorySource = model.InventorySourceHub
 		}
 		resp.Applications = append(resp.Applications, app)
 	}

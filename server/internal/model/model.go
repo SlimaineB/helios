@@ -220,15 +220,17 @@ type Resource struct {
 }
 
 type Command struct {
-	ID         int64      `json:"id"`
-	AgentID    string     `json:"agent_id"`
-	AppID      int64      `json:"app_id"`
-	Action     string     `json:"action"`
-	Status     string     `json:"status"`
-	Result     string     `json:"result,omitempty"`
-	RepoCommit string     `json:"repo_commit,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
-	DoneAt     *time.Time `json:"done_at,omitempty"`
+	ID         int64  `json:"id"`
+	AgentID    string `json:"agent_id"`
+	AppID      int64  `json:"app_id"`
+	Action     string `json:"action"`
+	Status     string `json:"status"`
+	Result     string `json:"result,omitempty"`
+	RepoCommit string `json:"repo_commit,omitempty"`
+	// Limit restricts an Ansible run to a comma-separated host pattern.
+	Limit     string     `json:"limit,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	DoneAt    *time.Time `json:"done_at,omitempty"`
 }
 
 type RunFilter struct {

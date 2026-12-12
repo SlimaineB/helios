@@ -169,3 +169,93 @@ func TestHubInventoryEndpoint(t *testing.T) {
 		t.Fatalf("invalid inventory: status %d body %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestRepoInventoryOverrideAndReset(t *testing.T) {
+	s, st := newTestServer(t)
+	ctx := context.Background()
+	repo, _ := testRepo(t)
+	if err := os.MkdirAll(filepath.Join(repo, "inventory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hosts := "[web]\nweb-1 ansible_host=10.0.0.11\nweb-2 ansible_host=10.0.0.12\n\n[web:vars]\nansible_password=hunter2\n"
+	if err := os.WriteFile(filepath.Join(repo, "inventory", "hosts.ini"), []byte(hosts), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, repo, "inventory")
+
+	app, err := st.CreateApplication(ctx, model.Application{
+		Name: "override", RepoURL: repo, Branch: "main", Path: "site.yml",
+		InventoryPath: "inventory", Vars: "{}",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := repocache.New(repocache.Config{Dir: t.TempDir()}, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetRepoCache(cache)
+
+	body := `{"groups":[{"name":"web","vars":{"ansible_password":"` + redactedValue + `"},"hosts":[{"name":"web-1","vars":{"ansible_host":"10.0.0.11"}}]}]}`
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/applications/1/inventory", strings.NewReader(body))
+	req.SetPathValue("appId", strconv.FormatInt(app.ID, 10))
+	rec := httptest.NewRecorder()
+	s.handleUpdateApplicationInventory(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save override: status %d body %s", rec.Code, rec.Body.String())
+	}
+	var saved applicationInventory
+	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.InventorySource != model.InventorySourceRepo || !saved.Overridden {
+		t.Fatalf("saved = %+v", saved)
+	}
+	updated, err := st.GetApplication(ctx, app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.InventorySource != model.InventorySourceRepo || strings.TrimSpace(updated.InventoryData) == "" {
+		t.Fatalf("stored override = %+v", updated)
+	}
+	parsed, err := inventory.ParseJSON(updated.InventoryData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Groups[0].Vars["ansible_password"]; got != "hunter2" {
+		t.Fatalf("repo secret not restored into override: %v", got)
+	}
+	if len(parsed.Groups[0].Hosts) != 1 {
+		t.Fatalf("override hosts = %+v", parsed.Groups[0].Hosts)
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/applications/1/inventory", nil)
+	req.SetPathValue("appId", strconv.FormatInt(app.ID, 10))
+	rec = httptest.NewRecorder()
+	s.handleResetApplicationInventory(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reset: status %d body %s", rec.Code, rec.Body.String())
+	}
+	updated, err = st.GetApplication(ctx, app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.InventorySource != model.InventorySourceRepo || updated.InventoryData != "" {
+		t.Fatalf("reset application = %+v", updated)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/applications/1/inventory", nil)
+	req.SetPathValue("appId", strconv.FormatInt(app.ID, 10))
+	rec = httptest.NewRecorder()
+	s.handleApplicationInventory(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("inventory after reset: status %d body %s", rec.Code, rec.Body.String())
+	}
+	var out applicationInventory
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Overridden || len(out.Groups) != 1 || len(out.Groups[0].Hosts) != 2 {
+		t.Fatalf("inventory after reset = %+v", out)
+	}
+}

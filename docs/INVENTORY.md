@@ -13,7 +13,7 @@ An application chooses where its inventory comes from:
 
 | `inventory_source` | Meaning |
 |--------------------|---------|
-| `repo` (default) | Read `inventory_path` from the application repository at run time. Empty means local execution. |
+| `repo` (default) | Read `inventory_path` from the application repository at run time. Empty means local execution. An optional Helios override can replace the parsed groups. |
 | `hub` | Use the inventory edited in Helios (stored in the hub database). |
 
 An application with `inventory_source=repo` and an empty `inventory_path`, or
@@ -67,6 +67,20 @@ filters:
 
 A directory may mix static files and dynamic sources; Ansible merges them.
 
+#### Repository overrides
+
+The Inventory editor on the application page works for `repo` sources too.
+Editing a preview and saving stores the effective groups as a Helios override
+in `inventory_data`; the application keeps `inventory_source=repo` and the
+repository file remains the baseline. The page shows a **Not synced with repo**
+badge while the override differs from the parsed repository inventory, and
+**Reset to repo** deletes the override.
+
+At checkin Helios presents an overridden repo inventory to the agent as
+hub-managed data, so the agent uses the override verbatim instead of reading the
+repository file. Redacted values are restored from the stored override (or from
+the parsed repository inventory on the first save) before persisting.
+
 ### Helios-managed inventory
 
 With `inventory_source=hub`, operators edit groups, hosts and variables directly
@@ -85,16 +99,21 @@ it to a private temporary INI file (`0600`), passes `-i <file>` to Ansible, and
 removes the file after the run. Hub-managed inventory data is only sent to
 assigned agents, never exposed through the general application API.
 
-The API is `GET`/`PUT /api/v1/applications/{appId}/inventory`. `PUT` accepts
-`{"groups":[...]}` in the same canonical shape returned by `GET`. Values shown as
-`••••••` are restored from the stored inventory on save, so editing a preview
-does not overwrite a secret with the placeholder.
+The API is `GET`/`PUT /api/v1/applications/{appId}/inventory`, plus
+`DELETE /api/v1/applications/{appId}/inventory` to clear a hub inventory or drop
+a repo override. `PUT` accepts `{"groups":[...]}` in the same canonical shape
+returned by `GET`; it works for both sources and keeps `inventory_source`
+unchanged. For repo inventories the response includes `"overridden": true` when
+the saved groups differ from the repository baseline. Values shown as `••••••`
+are restored from the stored override or the parsed repository inventory on
+save, so editing a preview does not overwrite a secret with the placeholder.
 
 ## Previewing the inventory in the UI
 
 The application page has an **Inventory** panel. For `repo`, the hub reads the
 static inventory from its repo snapshot cache and lists groups, children and
-hosts. For `hub`, the same panel is an editor. Values for
+hosts. For both sources the panel is an editor when the operator has update
+permission; saving a repo source creates an override. Values for
 password/secret/token variables are redacted in both modes.
 
 Warnings explain an empty `inventory_path`, a disabled snapshot cache, unreadable
@@ -109,15 +128,20 @@ ansible-playbook \
   -i <repo>/<inventory_path or rendered hub inventory> \
   --connection ssh \
   --private-key <agent SSH key> \
+  [--limit <selected hosts>] \
   --check --diff \
   -e '<merged vars>' \
   <playbook>
 ```
 
+The **Apply** and **Check** buttons open a host picker when the inventory
+exposes hosts. Selected hosts are sent as `hosts` on
+`POST /api/v1/applications/{appId}/run`, stored on the queued command, and passed
+to Ansible as `--limit`. With a dynamic inventory the hub cannot preview hosts,
+so the run targets the inventory as-is.
+
 When several agents are assigned to the same application, each one runs the
-playbook against the shared inventory and produces its own `runs` row. Use
-inventory groups, `hosts:` patterns or `--limit`-style vars inside the playbook
-when a run should touch a subset of hosts.
+playbook against the shared inventory and produces its own `runs` row.
 
 ## SSH credentials
 

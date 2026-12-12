@@ -136,7 +136,8 @@ CREATE TABLE IF NOT EXISTS commands (
   repo_commit TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL,
   done_at     TEXT,
-  claimed_at  TEXT
+  claimed_at  TEXT,
+  command_limit TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_commands_agent ON commands(agent_id);
 CREATE INDEX IF NOT EXISTS idx_commands_pending ON commands(agent_id, status);
@@ -368,7 +369,8 @@ CREATE TABLE IF NOT EXISTS commands (
   repo_commit TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL,
   done_at     TEXT,
-  claimed_at  TEXT
+  claimed_at  TEXT,
+  command_limit TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_commands_agent ON commands(agent_id);
 CREATE INDEX IF NOT EXISTS idx_commands_pending ON commands(agent_id, status);
@@ -625,6 +627,7 @@ func initPostgresSchema(db *sql.DB) error {
 		`ALTER TABLE agents ADD COLUMN IF NOT EXISTS host_info TEXT NOT NULL DEFAULT '{}'`,
 		`ALTER TABLE assignments ADD COLUMN IF NOT EXISTS target_revision TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE commands ADD COLUMN IF NOT EXISTS claimed_at TEXT`,
+		`ALTER TABLE commands ADD COLUMN IF NOT EXISTS command_limit TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := conn.ExecContext(ctx, ddl); err != nil {
 			return fmt.Errorf("postgres migrate: %w", err)
@@ -775,6 +778,7 @@ func migrate(db *sql.DB) error {
 		{"agents", "host_info", "ALTER TABLE agents ADD COLUMN host_info TEXT NOT NULL DEFAULT '{}'"},
 		{"assignments", "target_revision", "ALTER TABLE assignments ADD COLUMN target_revision TEXT NOT NULL DEFAULT ''"},
 		{"commands", "claimed_at", "ALTER TABLE commands ADD COLUMN claimed_at TEXT"},
+		{"commands", "command_limit", "ALTER TABLE commands ADD COLUMN command_limit TEXT NOT NULL DEFAULT ''"},
 		{"runs", "commit_msg", "ALTER TABLE runs ADD COLUMN commit_msg TEXT NOT NULL DEFAULT ''"},
 		{"runs", "output", "ALTER TABLE runs ADD COLUMN output TEXT NOT NULL DEFAULT ''"},
 		{"runs", "output_text", "ALTER TABLE runs ADD COLUMN output_text TEXT NOT NULL DEFAULT ''"},
@@ -2478,8 +2482,8 @@ func (s *sqlstore) CreateCommand(ctx context.Context, c model.Command) (model.Co
 	c.CreatedAt = nowCtx(ctx)
 	c.Status = model.CmdPending
 	cid, err := s.insertID(ctx,
-		`INSERT INTO commands (agent_id, app_id, action, status, created_at) VALUES (?,?,?,?,?)`,
-		c.AgentID, c.AppID, c.Action, c.Status, tm(c.CreatedAt))
+		`INSERT INTO commands (agent_id, app_id, action, status, command_limit, created_at) VALUES (?,?,?,?,?,?)`,
+		c.AgentID, c.AppID, c.Action, c.Status, c.Limit, tm(c.CreatedAt))
 	if err != nil {
 		return c, fmt.Errorf("create command: %w", err)
 	}
@@ -2591,7 +2595,7 @@ func scanCommand(row interface{ Scan(...any) error }) (model.Command, error) {
 		claimed *string
 	)
 	err := row.Scan(&c.ID, &c.AgentID, &c.AppID, &c.Action, &c.Status, &c.Result,
-		&c.RepoCommit, &created, &done, &claimed)
+		&c.RepoCommit, &created, &done, &claimed, &c.Limit)
 	if err != nil {
 		return c, err
 	}

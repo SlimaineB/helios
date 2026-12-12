@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -568,5 +569,115 @@ func TestSyncConfigRepoReturnsConflictWhenLeaseHeld(t *testing.T) {
 	s.handleSyncConfigRepo(rec, req)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("sync while leased: status %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCommandHostLimit(t *testing.T) {
+	got, err := commandHostLimit([]string{"web-1", " web-1 ", "", "db-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "web-1,db-1" {
+		t.Fatalf("limit = %q", got)
+	}
+	if _, err := commandHostLimit([]string{"web-1,db-1"}); err == nil {
+		t.Fatal("expected invalid host error")
+	}
+}
+
+func TestRunApplicationHostSelection(t *testing.T) {
+	s, st := newTestServer(t)
+	ctx := context.Background()
+	app, err := st.CreateApplication(ctx, model.Application{
+		Name: "demo", RepoURL: "http://repo/demo.git", Branch: "main", Path: "site.yml", Vars: "{}",
+		InventorySource: model.InventorySourceHub,
+		InventoryData:   `{"groups":[{"name":"web","hosts":[{"name":"web-1"},{"name":"web-2"}]}]}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateAgent(ctx, model.Agent{ID: "ins-1", Name: "one", TokenHash: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Assign(ctx, "ins-1", app.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/applications/1/run", strings.NewReader(`{"mode":"check","hosts":["web-1","web-2"]}`))
+	req.SetPathValue("appId", strconv.FormatInt(app.ID, 10))
+	rec := httptest.NewRecorder()
+	s.handleRunApplication(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("run: status %d body %s", rec.Code, rec.Body.String())
+	}
+	cmds, err := st.PendingCommands(ctx, "ins-1")
+	if err != nil || len(cmds) != 1 {
+		t.Fatalf("commands: %v n=%d", err, len(cmds))
+	}
+	if cmds[0].Limit != "web-1,web-2" {
+		t.Fatalf("limit = %q", cmds[0].Limit)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/applications/1/run", strings.NewReader(`{"mode":"check","hosts":["web-1,web-2"]}`))
+	req.SetPathValue("appId", strconv.FormatInt(app.ID, 10))
+	rec = httptest.NewRecorder()
+	s.handleRunApplication(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid host: status %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCheckinSendsRepoInventoryOverrideAsHub(t *testing.T) {
+	s, st := newTestServer(t)
+	ctx := context.Background()
+	override := `{"groups":[{"name":"web","hosts":[{"name":"web-1"}]}]}`
+	app, err := st.CreateApplication(ctx, model.Application{
+		Name: "override", RepoURL: "http://repo/demo.git", Branch: "main", Path: "site.yml",
+		InventoryPath: "inventory/hosts.ini", InventorySource: model.InventorySourceRepo,
+		InventoryData: override, Vars: "{}",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := st.CreateApplication(ctx, model.Application{
+		Name: "plain", RepoURL: "http://repo/demo.git", Branch: "main", Path: "site.yml",
+		InventoryPath: "inventory/hosts.ini", InventorySource: model.InventorySourceRepo, Vars: "{}",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := st.CreateAgent(ctx, model.Agent{ID: "ins-1", Name: "one", TokenHash: "h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Assign(ctx, agent.ID, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Assign(ctx, agent.ID, plain.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/checkin", strings.NewReader(`{}`))
+	req = req.WithContext(context.WithValue(req.Context(), ctxAgent, agent))
+	rec := httptest.NewRecorder()
+	s.handleCheckin(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("checkin: status %d body %s", rec.Code, rec.Body.String())
+	}
+	var out checkinResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range out.Applications {
+		switch got.Name {
+		case "override":
+			if got.InventorySource != model.InventorySourceHub || got.InventoryData != override {
+				t.Fatalf("override app = source %q data %q", got.InventorySource, got.InventoryData)
+			}
+		case "plain":
+			if got.InventorySource != model.InventorySourceRepo {
+				t.Fatalf("plain app source = %q", got.InventorySource)
+			}
+		}
 	}
 }
